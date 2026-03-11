@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block page_title %}Reports{% endblock %}
+{% block content %}
+<div class="section-header fade-up">
+  <div class="section-eyebrow">Intelligence Reports</div>
+  <div class="section-title">PDF Reports</div>
+  <div class="section-sub">Auto-generated weekly/monthly reports · Custom date range · Per-analyst breakdown</div>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 320px;gap:16px;">
+  <!-- Reports list -->
+  <div>
+    <div class="card fade-up s1" style="margin-bottom:14px;">
+      <div class="card-header"><span class="card-title">Generated Reports</span></div>
+      <div style="overflow-x:auto;">
+        <table class="tbl">
+          <thead><tr><th>Report</th><th>Period</th><th>Generated</th><th>Actions</th></tr></thead>
+          <tbody>
+            {% for r in reports %}
+            <tr>
+              <td style="font-size:12.5px;font-weight:500;">{{ r.type.replace('_',' ').title() }}</td>
+              <td class="mono" style="font-size:10.5px;color:var(--text-3);">{{ r.period }}</td>
+              <td class="mono" style="font-size:10.5px;color:var(--text-3);">{{ r.created_at.strftime('%b %d %Y %H:%M') if r.created_at else '—' }}</td>
+              <td>
+                <a href="{{ url_for('reports.download', report_id=r._id) }}" class="btn btn-ghost btn-xs"><i class="bi bi-download"></i> PDF</a>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" style="text-align:center;padding:32px;color:var(--text-3);">No reports generated yet</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Generate panel -->
+  <div style="display:flex;flex-direction:column;gap:12px;">
+    <div class="card fade-up s2">
+      <div class="card-header"><span class="card-title"><i class="bi bi-file-earmark-pdf" style="color:var(--plasma);margin-right:5px;"></i>Generate Report</span></div>
+      <div class="card-body">
+        <form method="POST" action="{{ url_for('reports.generate') }}">
+          <div style="margin-bottom:12px;">
+            <label class="label">Report Type</label>
+            <select name="report_type" class="input">
+              <option value="weekly">Weekly Summary</option>
+              <option value="monthly">Monthly Summary</option>
+              <option value="threat_intel">Threat Intelligence</option>
+              <option value="executive">Executive Summary</option>
+            </select>
+          </div>
+          <div style="margin-bottom:12px;">
+            <label class="label">Date From</label>
+            <input type="date" name="date_from" class="input">
+          </div>
+          <div style="margin-bottom:16px;">
+            <label class="label">Date To</label>
+            <input type="date" name="date_to" class="input">
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;"><i class="bi bi-file-earmark-plus"></i> Generate PDF</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card fade-up s3">
+      <div class="card-header"><span class="card-title">Quick Stats</span></div>
+      <div class="card-body" style="padding:12px;">
+        {% for label, val, col in [
+          ('Total Scans', stats.total_scans, 'var(--cyan)'),
+          ('Threats', stats.total_threats, 'var(--plasma)'),
+          ('Safe', stats.safe_count, 'var(--acid)'),
+          ('This Week', stats.this_week, 'var(--amber)'),
+        ] %}
+        <div class="osint-row">
+          <div class="osint-key">{{ label }}</div>
+          <div class="osint-val" style="font-family:var(--font-disp);font-weight:700;font-size:16px;color:{{ col }};">{{ val }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

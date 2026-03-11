@@ -1,0 +1,455 @@
+{% extends "base.html" %}
+{% block title %}Command Center{% endblock %}
+{% block page_title %}Command Center{% endblock %}
+
+{% block content %}
+<div class="section-header fade-up">
+  <div class="section-eyebrow">Real-Time Threat Intelligence</div>
+  <div class="section-title">Threat Command Center</div>
+  <div class="section-sub">Live monitoring across all scan vectors — {{ now.strftime('%A %d %B %Y') }}</div>
+</div>
+
+<!-- ─── STAT ROW ─── -->
+<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:24px;">
+  {% for s in [
+    ('Total Scans',    total_scans,    'bi-search',              'c-cyan',   'si-cyan',   stat_delta['total']),
+    ('Threats Today',  threats_today,  'bi-exclamation-triangle','c-plasma', 'si-plasma', stat_delta['threats']),
+    ('Confirmed Phish',confirmed,      'bi-shield-x',            'c-amber',  'si-amber',  stat_delta['confirmed']),
+    ('Active Users',   active_users,   'bi-people',              'c-acid',   'si-acid',   ''),
+    ('Blacklisted',    blacklisted_cnt,'bi-ban',                 'c-violet', 'si-violet', ''),
+    ('Scans/Hour',     scans_per_hour, 'bi-lightning',           'c-cyan',   'si-cyan',   ''),
+  ] %}
+  <div class="stat-card {{ s[3] }} fade-up s{{ loop.index }}">
+    <div class="stat-icon {{ s[4] }}"><i class="bi {{ s[2] }}"></i></div>
+    <div class="stat-value" id="sv{{ loop.index }}">{{ s[1] }}</div>
+    <div class="stat-label">{{ s[0] }}</div>
+    {% if s[5] %}<div class="stat-sub glow-acid">{{ s[5] }} vs yesterday</div>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<!-- ─── ROW 1: Live Feed + World Map ─── -->
+<div style="display:grid;grid-template-columns:400px 1fr;gap:16px;margin-bottom:16px;">
+
+  <!-- Live Threat Feed -->
+  <div class="card fade-up s1">
+    <div class="card-header">
+      <span class="card-title"><i class="bi bi-activity" style="color:var(--plasma);margin-right:6px;"></i>Live Threats</span>
+      <div class="live-pill"><div class="live-dot"></div>SSE</div>
+    </div>
+    <div id="liveFeedContainer" style="max-height:420px;overflow-y:auto;">
+      <div style="padding:32px;text-align:center;color:var(--text-3);">
+        <div class="spinner" style="margin:0 auto 12px;"></div>
+        <div class="mono" style="font-size:11px;">Connecting to threat stream…</div>
+      </div>
+    </div>
+    <div style="padding:10px 14px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
+      <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3);" id="feedStatus">● Connecting</span>
+      <a href="{{ url_for('threats.feed') }}" class="btn btn-ghost btn-xs">View All <i class="bi bi-arrow-right"></i></a>
+    </div>
+  </div>
+
+  <!-- World Threat Map -->
+  <div class="card fade-up s2">
+    <div class="card-header">
+      <span class="card-title"><i class="bi bi-globe2" style="color:var(--cyan);margin-right:6px;"></i>Global Threat Origin Map</span>
+      <select id="mapDays" onchange="reloadMap(this.value)" class="input" style="width:auto;padding:4px 8px;font-size:10px;">
+        <option value="7">7 days</option>
+        <option value="30" selected>30 days</option>
+        <option value="90">90 days</option>
+      </select>
+    </div>
+    <div style="position:relative;padding:12px;">
+      <svg id="worldMap" style="width:100%;height:380px;"></svg>
+      <div class="map-tooltip" id="mapTooltip"></div>
+    </div>
+    <!-- Country legend -->
+    <div style="padding:0 16px 12px;display:flex;align-items:center;gap:8px;">
+      <span style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);">INTENSITY:</span>
+      <div style="display:flex;gap:2px;align-items:center;">
+        {% for op in ['0.15','0.3','0.5','0.7','0.9'] %}
+        <div style="width:18px;height:8px;border-radius:2px;background:rgba(255,45,107,{{ op }});"></div>
+        {% endfor %}
+      </div>
+      <span style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);">Low → High</span>
+      <span id="mapStats" style="margin-left:auto;font-family:var(--font-mono);font-size:10px;color:var(--text-3);"></span>
+    </div>
+  </div>
+</div>
+
+<!-- ─── ROW 2: Charts ─── -->
+<div style="display:grid;grid-template-columns:1fr 280px 280px;gap:16px;margin-bottom:16px;">
+
+  <!-- 30-day trend -->
+  <div class="card fade-up s3">
+    <div class="card-header">
+      <span class="card-title">Scan Volume Trend</span>
+      <div style="display:flex;gap:12px;font-family:var(--font-mono);font-size:10px;">
+        <span style="color:var(--cyan);">● Scans</span>
+        <span style="color:var(--plasma);">● Threats</span>
+      </div>
+    </div>
+    <div class="card-body" style="padding:14px;">
+      <canvas id="trendChart" height="85"></canvas>
+    </div>
+  </div>
+
+  <!-- Scan type doughnut -->
+  <div class="card fade-up s4">
+    <div class="card-header"><span class="card-title">Scan Types</span></div>
+    <div class="card-body" style="display:flex;flex-direction:column;align-items:center;padding:12px;">
+      <canvas id="typeChart" style="max-height:150px;"></canvas>
+    </div>
+  </div>
+
+  <!-- Risk distribution -->
+  <div class="card fade-up s5">
+    <div class="card-header"><span class="card-title">Risk Distribution</span></div>
+    <div class="card-body" style="padding:12px;">
+      {% for label, count, color in [
+        ('SAFE',              safe_count,    '#00ff9d'),
+        ('SUSPICIOUS',        susp_count,    '#ffb700'),
+        ('DANGEROUS',         dang_count,    '#ff4d4d'),
+        ('CONFIRMED PHISHING',crit_count,    '#ff0033'),
+      ] %}
+      <div style="margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+          <span style="font-family:var(--font-mono);font-size:9.5px;color:var(--text-2);">{{ label }}</span>
+          <span style="font-family:var(--font-mono);font-size:9.5px;color:{{ color }};font-weight:600;">{{ count }}</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill" style="width:{{ ((count / (total_scans or 1))*100)|round(1) }}%;background:{{ color }};box-shadow:0 0 4px {{ color }};"></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- ─── ROW 3: Recent Scans + Quick Scan ─── -->
+<div style="display:grid;grid-template-columns:1fr 340px;gap:16px;">
+
+  <!-- Recent scans table -->
+  <div class="card fade-up s1">
+    <div class="card-header">
+      <span class="card-title">Recent Scans</span>
+      <a href="{{ url_for('history.index') }}" class="btn btn-ghost btn-xs">All History <i class="bi bi-arrow-right"></i></a>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="tbl">
+        <thead><tr>
+          <th>Type</th><th>Target</th><th>Score</th><th>Status</th><th>Analyst</th><th>Time</th><th></th>
+        </tr></thead>
+        <tbody>
+          {% for scan in recent_scans %}
+          {% set c = "#00ff9d" if scan.score<=30 else "#ffb700" if scan.score<=60 else "#ff4d4d" if scan.score<=85 else "#ff0033" %}
+          {% set lc = "b-safe" if scan.score<=30 else "b-warn" if scan.score<=60 else "b-danger" if scan.score<=85 else "b-crit" %}
+          {% set tic = {'url':'link-45deg','email':'envelope','sms':'phone','file':'file-earmark'} %}
+          {% set tbc = {'url':'b-url','email':'b-email','sms':'b-sms','file':'b-file'} %}
+          <tr>
+            <td><span class="badge {{ tbc.get(scan.scan_type,'b-cyan') }}"><i class="bi bi-{{ tic.get(scan.scan_type,'question') }}"></i>{{ scan.scan_type.upper() }}</span></td>
+            <td class="mono truncate" style="max-width:200px;font-size:11.5px;color:var(--cyan);">{{ scan.input[:60] }}</td>
+            <td>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <div style="width:48px;height:3px;border-radius:2px;background:var(--deep);">
+                  <div style="width:{{ scan.score }}%;height:100%;background:{{ c }};border-radius:2px;"></div>
+                </div>
+                <span style="font-family:var(--font-disp);font-weight:700;font-size:13px;color:{{ c }};">{{ scan.score }}</span>
+              </div>
+            </td>
+            <td><span class="badge {{ lc }}">{{ scan.label }}</span></td>
+            <td style="font-size:11.5px;">{{ scan.user_name }}</td>
+            <td style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);">{{ scan.created_at.strftime('%H:%M') if scan.created_at else '—' }}</td>
+            <td><a href="/scan/result/{{ scan._id }}" class="btn btn-ghost btn-xs"><i class="bi bi-eye"></i></a></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-3);">No scans yet — <a href="{{ url_for('scan.scan_center') }}" style="color:var(--cyan);">start scanning</a></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Quick scan widget -->
+  <div class="card fade-up s2">
+    <div class="card-header"><span class="card-title"><i class="bi bi-lightning" style="color:var(--amber);margin-right:5px;"></i>Quick Scan</span></div>
+    <div class="card-body">
+      <div class="scan-tabs" style="margin-bottom:12px;">
+        {% for t,ic in [('url','link-45deg'),('email','envelope'),('sms','phone'),('file','file-earmark')] %}
+        <button class="scan-tab {% if loop.first %}active{% endif %}" onclick="qTab('{{ t }}',this)">
+          <i class="bi bi-{{ ic }}"></i>
+        </button>
+        {% endfor %}
+      </div>
+      <div id="qt-url">
+        <label class="label">URL / Domain</label>
+        <input type="text" id="q-url" class="input" placeholder="https://suspicious-link.com" style="margin-bottom:10px;">
+      </div>
+      <div id="qt-email" style="display:none;">
+        <label class="label">Email Content</label>
+        <textarea id="q-email" class="input" rows="4" placeholder="Paste email headers + body…"></textarea>
+      </div>
+      <div id="qt-sms" style="display:none;">
+        <label class="label">SMS Text</label>
+        <textarea id="q-sms" class="input" rows="3" placeholder="Paste suspicious SMS…"></textarea>
+      </div>
+      <div id="qt-file" style="display:none;">
+        <label class="label">File</label>
+        <div class="drop-zone" style="padding:20px;" onclick="document.getElementById('q-file').click()">
+          <i class="bi bi-cloud-upload" style="font-size:28px;color:var(--text-3);display:block;margin-bottom:6px;"></i>
+          <div style="font-size:12px;color:var(--text-3);" id="q-file-name">Click or drag file</div>
+        </div>
+        <input type="file" id="q-file" style="display:none;" onchange="document.getElementById('q-file-name').textContent=this.files[0]?.name||'No file'">
+      </div>
+      <button onclick="quickScan()" class="btn btn-primary" style="width:100%;margin-top:12px;" id="q-btn">
+        <i class="bi bi-radar"></i> Scan Now
+      </button>
+      <!-- Quick result -->
+      <div id="q-result" style="display:none;margin-top:12px;">
+        <div style="display:flex;align-items:center;gap:12px;padding:12px;background:var(--deep);border-radius:var(--radius);border:1px solid var(--border);">
+          <div id="q-ring" style="flex-shrink:0;"></div>
+          <div>
+            <div id="q-label" style="font-family:var(--font-disp);font-size:15px;font-weight:700;"></div>
+            <a id="q-link" href="#" style="font-family:var(--font-mono);font-size:10px;color:var(--cyan);">View full report →</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// ── jinja helpers in JS context ────────────────────────────
+function riskColor(s){return s<=30?'#00ff9d':s<=60?'#ffb700':s<=85?'#ff4d4d':'#ff0033'}
+function riskBadge(l){const m={'SAFE':'b-safe','SUSPICIOUS':'b-warn','DANGEROUS':'b-danger','CONFIRMED PHISHING':'b-crit'};return`<span class="badge ${m[l]||'b-cyan'}">${l}</span>`}
+function typeBadge(t){const m={url:'b-url',email:'b-email',sms:'b-sms',file:'b-file'};const ic={url:'link-45deg',email:'envelope',sms:'phone',file:'file-earmark'};return`<span class="badge ${m[t]||'b-cyan'}"><i class="bi bi-${ic[t]||'question'}"></i>${t.toUpperCase()}</span>`}
+
+// ── Trend Chart ────────────────────────────────────────────
+const daily = {{ daily_data | tojson }};
+new Chart(document.getElementById('trendChart'), {
+  type: 'line',
+  data: {
+    labels: daily.map(d => d.date),
+    datasets: [
+      { label:'Scans', data: daily.map(d=>d.scans), borderColor:'#00c8ff',
+        backgroundColor:'rgba(0,200,255,.06)', tension:.4, fill:true, pointRadius:2, borderWidth:2 },
+      { label:'Threats', data: daily.map(d=>d.threats), borderColor:'#ff2d6b',
+        backgroundColor:'rgba(255,45,107,.05)', tension:.4, fill:true, pointRadius:2, borderWidth:2 },
+    ]
+  },
+  options: { responsive:true, plugins:{legend:{display:false}},
+    scales:{ x:{ticks:{maxTicksLimit:8,font:{size:9}}}, y:{beginAtZero:true,ticks:{font:{size:9}}} } }
+});
+
+// Scan type donut
+const td = {{ type_data | tojson }};
+new Chart(document.getElementById('typeChart'), {
+  type: 'doughnut',
+  data: {
+    labels: Object.keys(td).map(k=>k.toUpperCase()),
+    datasets: [{ data:Object.values(td),
+      backgroundColor:['rgba(0,200,255,.7)','rgba(153,69,255,.7)','rgba(0,255,157,.7)','rgba(255,183,0,.7)'],
+      borderColor:['#00c8ff','#9945ff','#00ff9d','#ffb700'], borderWidth:2 }]
+  },
+  options: { responsive:true, cutout:'68%', plugins:{legend:{position:'bottom',labels:{font:{size:9},boxWidth:8,padding:8}}} }
+});
+
+// ── World Map ──────────────────────────────────────────────
+let geoData = [], mapSvg, mapProjection, mapPath;
+
+async function loadWorldMap() {
+  try {
+    const world = await d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json');
+    const geo = topojson.feature(world, world.objects.countries);
+    const gd = await fetch(`/live/geo-map?days=${document.getElementById('mapDays').value}`);
+    geoData = await gd.json();
+    const byCode = {};
+    geoData.forEach(d => byCode[d.country_code] = d);
+
+    const svg = d3.select('#worldMap');
+    const rect = document.getElementById('worldMap').getBoundingClientRect();
+    const W = rect.width || 700, H = 380;
+    svg.attr('viewBox', `0 0 ${W} ${H}`);
+
+    mapProjection = d3.geoNaturalEarth1().scale(W/6.3).translate([W/2, H/2]);
+    mapPath = d3.geoPath().projection(mapProjection);
+    mapSvg = svg;
+
+    const maxCount = d3.max(geoData, d => d.count) || 1;
+    const colorScale = d3.scaleSequential(d => d3.interpolate('rgba(255,45,107,0.08)', 'rgba(255,0,51,0.95)')(d)).domain([0, maxCount]);
+
+    // Country name → ISO alpha-2 mapping via d3 feature properties
+    svg.append('g')
+      .selectAll('path')
+      .data(geo.features)
+      .join('path')
+        .attr('d', mapPath)
+        .attr('fill', d => {
+          // We use numeric IDs from topojson; map to alpha-2 is complex; color all same base
+          return 'rgba(0,200,255,0.04)';
+        })
+        .attr('stroke', 'rgba(0,200,255,0.10)')
+        .attr('stroke-width', 0.4);
+
+    // Overlay circles for countries with data
+    const tooltip = document.getElementById('mapTooltip');
+    const mapEl = document.getElementById('worldMap');
+
+    geoData.forEach(d => {
+      const coords = countryCoords[d.country_code];
+      if (!coords) return;
+      const [x, y] = mapProjection([coords[1], coords[0]]);
+      const r = Math.max(4, Math.sqrt(d.count) * 3);
+      const col = d.avg_score > 60 ? '#ff0033' : d.avg_score > 30 ? '#ffb700' : '#00c8ff';
+
+      svg.append('circle')
+        .attr('cx', x).attr('cy', y)
+        .attr('r', r)
+        .attr('fill', col)
+        .attr('fill-opacity', 0.5)
+        .attr('stroke', col)
+        .attr('stroke-width', 1)
+        .style('cursor', 'pointer')
+        .style('filter', `drop-shadow(0 0 ${r}px ${col})`)
+        .on('mousemove', function(event) {
+          tooltip.style.display = 'block';
+          tooltip.style.left = (event.offsetX + 12) + 'px';
+          tooltip.style.top  = (event.offsetY - 10) + 'px';
+          tooltip.innerHTML = `
+            <div style="font-family:var(--font-disp);font-weight:700;margin-bottom:4px;">${d.country}</div>
+            <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-2);">Scans: <strong style="color:var(--cyan)">${d.count}</strong></div>
+            <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-2);">Threats: <strong style="color:var(--plasma)">${d.threat_count}</strong></div>
+            <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-2);">Avg Score: <strong style="color:${col}">${d.avg_score}</strong></div>`;
+        })
+        .on('mouseleave', () => tooltip.style.display = 'none');
+    });
+
+    document.getElementById('mapStats').textContent = `${geoData.length} countries · ${geoData.reduce((a,b)=>a+b.count,0)} total scans`;
+  } catch(e) {
+    document.getElementById('worldMap').innerHTML = `<text x="50%" y="50%" text-anchor="middle" fill="rgba(0,200,255,0.3)" font-family="IBM Plex Mono" font-size="12">Map unavailable (network required)</text>`;
+  }
+}
+
+function reloadMap(days){ d3.select('#worldMap').selectAll('*').remove(); loadWorldMap(); }
+loadWorldMap();
+
+// Country lat/lon lookup (major countries)
+const countryCoords = {
+  US:[37.09,-95.71],GB:[55.38,-3.44],DE:[51.17,10.45],FR:[46.23,2.21],CN:[35.86,104.19],
+  RU:[61.52,105.32],JP:[36.2,138.25],IN:[20.59,78.96],BR:[14.24,-51.93],AU:[-25.27,133.78],
+  CA:[56.13,-106.35],KR:[35.91,127.77],NG:[9.08,8.67],ZA:[-30.56,22.94],KE:[-0.02,37.91],
+  EG:[26.82,30.80],GH:[7.95,-1.02],ET:[9.14,40.49],TZ:[-6.37,34.89],UG:[1.37,32.29],
+  PH:[12.88,121.77],ID:[-0.79,113.92],PK:[30.38,69.35],BD:[23.68,90.36],VN:[14.06,108.28],
+  UA:[48.38,31.17],PL:[51.92,19.15],NL:[52.13,5.29],SE:[60.13,18.64],ES:[40.46,-3.75],
+  IT:[41.87,12.57],MX:[23.63,-102.55],AR:[-38.42,-63.62],CO:[4.57,-74.30],CL:[-35.68,-71.54],
+  SA:[23.89,45.08],AE:[23.42,53.85],TR:[38.96,35.24],IR:[32.43,53.69],IL:[31.05,34.85],
+  ZW:[-20.0,30.0],RW:[-1.94,29.87],SN:[14.50,-14.45],CM:[3.85,11.50],CI:[7.54,-5.55],
+  MA:[31.79,-7.09],DZ:[28.03,1.66],TN:[33.89,9.54],LY:[26.33,17.23],SD:[12.86,30.22],
+  TH:[15.87,100.99],MY:[4.21,101.98],SG:[1.35,103.82],HK:[22.40,114.10],TW:[23.70,121.00],
+  NZ:[-40.90,174.89],AT:[47.52,14.55],BE:[50.50,4.47],CH:[46.82,8.23],CZ:[49.82,15.47],
+  DK:[56.26,9.50],FI:[61.92,25.75],NO:[60.47,8.47],PT:[39.40,-8.22],RO:[45.94,24.97],
+  HU:[47.16,19.50],GR:[39.07,21.82],BG:[42.73,25.48],HR:[45.10,15.20],RS:[44.02,21.01],
+  SK:[48.67,19.70],SI:[46.15,14.99],LT:[55.17,23.88],LV:[56.88,24.60],EE:[58.60,25.01],
+  CY:[35.13,33.43],MT:[35.94,14.37],LU:[49.82,6.13],IE:[53.41,-8.24],IS:[64.96,-19.02],
+  'MK':[41.61,21.75],AL:[41.15,20.17],BA:[44.16,17.68],ME:[42.71,19.37]
+};
+
+// ── Live SSE Feed ──────────────────────────────────────────
+const feedEl = document.getElementById('liveFeedContainer');
+const feedStatus = document.getElementById('feedStatus');
+let feedRows = [];
+const MAX_ROWS = 40;
+
+function connectSSE() {
+  const evtSrc = new EventSource('/live/stream');
+  evtSrc.onopen = () => { feedStatus.innerHTML = '<span style="color:var(--acid)">● Connected</span>'; feedEl.innerHTML = ''; };
+  evtSrc.onerror = () => {
+    feedStatus.innerHTML = '<span style="color:var(--amber)">● Reconnecting…</span>';
+    setTimeout(connectSSE, 5000);
+    evtSrc.close();
+  };
+  evtSrc.onmessage = (e) => {
+    const d = JSON.parse(e.data);
+    if (d.type === 'threat') addFeedRow(d);
+    if (d.type === 'heartbeat') feedStatus.innerHTML = `<span style="color:var(--acid)">● Live</span> <span style="color:var(--text-3);font-size:9px;">${new Date().toLocaleTimeString()}</span>`;
+  };
+}
+// Fallback: poll if SSE not working
+async function pollFeed() {
+  try {
+    const r = await fetch('/live/recent-threats');
+    const threats = await r.json();
+    if (feedEl.children.length <= 1) {
+      feedEl.innerHTML = '';
+      threats.forEach(addFeedRow);
+    }
+  } catch(e) {}
+}
+function addFeedRow(d) {
+  const col = riskColor(d.score);
+  const icons = {url:'link-45deg',email:'envelope',sms:'phone',file:'file-earmark'};
+  const bgCols = {url:'rgba(0,200,255,.1)',email:'rgba(153,69,255,.1)',sms:'rgba(0,255,157,.1)',file:'rgba(255,183,0,.1)'};
+  const row = document.createElement('div');
+  row.className = 'feed-row';
+  row.innerHTML = `
+    <div class="feed-icon" style="background:${bgCols[d.scan_type]||'var(--elevated)'};">
+      <i class="bi bi-${icons[d.scan_type]||'question'}" style="color:${col};"></i>
+    </div>
+    <div style="flex:1;min-width:0;">
+      <div class="feed-target">${d.input}</div>
+      <div class="feed-meta">
+        ${d.country ? `<span>🌍 ${d.country}</span>` : ''}
+        <span>${d.analyst}</span>
+        <span style="color:var(--text-3);">${d.time||new Date().toLocaleTimeString()}</span>
+        ${(d.flags||[]).slice(0,1).map(f=>`<span style="color:var(--amber);font-size:9px;">⚠ ${f.substring(0,30)}</span>`).join('')}
+      </div>
+    </div>
+    <div>
+      <div class="feed-score" style="color:${col};">${d.score}</div>
+      <a href="/scan/result/${d.id}" style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);">view</a>
+    </div>`;
+  feedEl.insertBefore(row, feedEl.firstChild);
+  feedRows.push(row);
+  if (feedRows.length > MAX_ROWS) { feedRows.shift().remove(); }
+}
+
+// Try SSE first, fallback to poll
+try { connectSSE(); } catch(e) {}
+pollFeed();
+setInterval(pollFeed, 20000);
+
+// ── Quick Scan widget ──────────────────────────────────────
+let qType = 'url';
+function qTab(t, btn) {
+  qType = t;
+  document.querySelectorAll('.scan-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  ['url','email','sms','file'].forEach(x => document.getElementById('qt-'+x).style.display = x===t?'block':'none');
+}
+
+async function quickScan() {
+  const btn = document.getElementById('q-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner" style="width:16px;height:16px;border-width:2px;"></div> Scanning…';
+  const fd = new FormData();
+  if (qType==='url')   fd.append('url', document.getElementById('q-url').value);
+  if (qType==='email') fd.append('email_content', document.getElementById('q-email').value);
+  if (qType==='sms')   fd.append('sms_text', document.getElementById('q-sms').value);
+  if (qType==='file')  { const f=document.getElementById('q-file').files[0]; if(f) fd.append('file',f); }
+  try {
+    const r = await fetch(`/scan/${qType}`, {method:'POST',body:fd});
+    const d = await r.json();
+    if (d.error) { alert(d.error); return; }
+    const col = riskColor(d.score);
+    document.getElementById('q-result').style.display = 'block';
+    document.getElementById('q-label').innerHTML = `<span style="color:${col};">${d.label}</span>`;
+    document.getElementById('q-link').href = `/scan/result/${d.scan_id}`;
+    scoreRing('q-ring', d.score, 56);
+  } catch(e) { alert('Scan error: '+e.message); }
+  finally { btn.disabled=false; btn.innerHTML='<i class="bi bi-radar"></i> Scan Now'; }
+}
+</script>
+{% endblock %}

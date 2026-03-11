@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block page_title %}User Management{% endblock %}
+{% block content %}
+<div class="section-header fade-up">
+  <div class="section-eyebrow">Access Control</div>
+  <div class="section-title">User Management</div>
+  <div class="section-sub">{{ users|length }} registered users — role-based access control</div>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 340px;gap:16px;">
+  <!-- Users table -->
+  <div class="card fade-up s1">
+    <div class="card-header">
+      <span class="card-title">All Users</span>
+      <span class="badge b-cyan">{{ users|length }}</span>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="tbl">
+        <thead><tr><th>User</th><th>Role</th><th>Org</th><th>Status</th><th>Last Login</th><th>Scans</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for u in users %}
+          <tr>
+            <td>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <div class="user-avatar" style="width:28px;height:28px;font-size:11px;">{{ u.name[0].upper() }}</div>
+                <div>
+                  <div style="font-size:12.5px;font-weight:600;">{{ u.name }}</div>
+                  <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-3);">{{ u.email }}</div>
+                </div>
+              </div>
+            </td>
+            <td>
+              <span class="badge {{ 'b-crit' if u.role=='super_admin' else 'b-danger' if u.role=='security_analyst' else 'b-cyan' if u.role=='auditor' else 'b-safe' }}">
+                {{ u.role.replace('_',' ').title() }}
+              </span>
+            </td>
+            <td style="font-size:12px;">{{ u.get('org','—') }}</td>
+            <td>
+              <span class="badge {{ 'b-safe' if u.active else 'b-danger' }}">{{ 'Active' if u.active else 'Inactive' }}</span>
+            </td>
+            <td class="mono" style="font-size:10px;color:var(--text-3);">{{ u.last_login.strftime('%b %d') if u.get('last_login') else 'Never' }}</td>
+            <td style="font-family:var(--font-disp);font-weight:700;color:var(--cyan);">{{ u.scan_count }}</td>
+            <td>
+              <div style="display:flex;gap:4px;">
+                <form method="POST" action="{{ url_for('users.toggle_active', user_id=u._id) }}" style="display:inline;">
+                  <button type="submit" class="btn btn-ghost btn-xs" title="{{ 'Deactivate' if u.active else 'Activate' }}">
+                    <i class="bi bi-{{ 'toggle-on' if u.active else 'toggle-off' }}"></i>
+                  </button>
+                </form>
+                {% if u._id|string != current_user_id %}
+                <form method="POST" action="{{ url_for('users.change_role', user_id=u._id) }}" style="display:inline;">
+                  <select name="role" class="input" style="padding:3px 6px;font-size:10px;width:120px;" onchange="this.form.submit()">
+                    {% for r in ['employee','security_analyst','auditor','super_admin'] %}
+                    <option value="{{ r }}" {% if u.role==r %}selected{% endif %}>{{ r.replace('_',' ').title() }}</option>
+                    {% endfor %}
+                  </select>
+                </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Invite / Stats -->
+  <div style="display:flex;flex-direction:column;gap:12px;">
+    <div class="card fade-up s2">
+      <div class="card-header"><span class="card-title"><i class="bi bi-person-plus" style="color:var(--acid);margin-right:5px;"></i>Invite User</span></div>
+      <div class="card-body">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}{% for cat,msg in messages %}
+          <div class="flash flash-{{ cat if cat!='error' else 'danger' }}" style="margin-bottom:10px;"><i class="bi bi-info-circle"></i> {{ msg }}</div>
+          {% endfor %}{% endif %}
+        {% endwith %}
+        <form method="POST" action="{{ url_for('users.invite') }}">
+          <div style="margin-bottom:10px;"><label class="label">Full Name</label><input type="text" name="name" class="input" required placeholder="John Smith"></div>
+          <div style="margin-bottom:10px;"><label class="label">Email</label><input type="email" name="email" class="input" required placeholder="john@company.com"></div>
+          <div style="margin-bottom:10px;"><label class="label">Organization</label><input type="text" name="org" class="input" placeholder="Acme Corp"></div>
+          <div style="margin-bottom:14px;">
+            <label class="label">Role</label>
+            <select name="role" class="input">
+              <option value="employee">Employee</option>
+              <option value="security_analyst">Security Analyst</option>
+              <option value="auditor">Auditor</option>
+              <option value="super_admin">Super Admin</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;"><i class="bi bi-send"></i> Create Account</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card fade-up s3">
+      <div class="card-header"><span class="card-title">Role Breakdown</span></div>
+      <div class="card-body" style="padding:12px;">
+        {% for role, count, cls in role_stats %}
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <span class="badge {{ cls }}">{{ role.replace('_',' ').title() }}</span>
+          <span style="font-family:var(--font-disp);font-weight:700;font-size:14px;color:var(--text-1);">{{ count }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block page_title %}Settings{% endblock %}
+{% block content %}
+<div class="section-header fade-up">
+  <div class="section-eyebrow">Preferences</div>
+  <div class="section-title">Account Settings</div>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:900px;">
+  <!-- Profile -->
+  <div class="card fade-up s1">
+    <div class="card-header"><span class="card-title"><i class="bi bi-person" style="color:var(--cyan);margin-right:5px;"></i>Profile</span></div>
+    <div class="card-body">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}{% for cat,msg in messages %}
+        <div class="flash flash-{{ cat if cat!='error' else 'danger' }}" style="margin-bottom:10px;"><i class="bi bi-info-circle"></i> {{ msg }}</div>
+        {% endfor %}{% endif %}
+      {% endwith %}
+      <form method="POST" action="{{ url_for('settings.update_profile') }}">
+        <div style="margin-bottom:12px;">
+          <label class="label">Full Name</label>
+          <input type="text" name="name" class="input" value="{{ user.name }}" required>
+        </div>
+        <div style="margin-bottom:12px;">
+          <label class="label">Email</label>
+          <input type="email" name="email" class="input" value="{{ user.email }}" required>
+        </div>
+        <div style="margin-bottom:12px;">
+          <label class="label">Organization</label>
+          <input type="text" name="org" class="input" value="{{ user.get('org','') }}">
+        </div>
+        <div style="margin-bottom:14px;">
+          <label class="label">Language</label>
+          <select name="lang" class="input">
+            {% for code, name in [('en','English'),('fr','Français'),('sw','Kiswahili'),('es','Español'),('ar','العربية')] %}
+            <option value="{{ code }}" {% if user.get('lang','en')==code %}selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;"><i class="bi bi-check-lg"></i> Save Profile</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Security & Notifications -->
+  <div style="display:flex;flex-direction:column;gap:12px;">
+    <div class="card fade-up s2">
+      <div class="card-header"><span class="card-title"><i class="bi bi-lock" style="color:var(--amber);margin-right:5px;"></i>Change Password</span></div>
+      <div class="card-body">
+        <form method="POST" action="{{ url_for('settings.change_password') }}">
+          <div style="margin-bottom:10px;"><label class="label">Current Password</label><input type="password" name="current_password" class="input" required placeholder="••••••••"></div>
+          <div style="margin-bottom:10px;"><label class="label">New Password</label><input type="password" name="new_password" class="input" required placeholder="Min. 8 characters"></div>
+          <div style="margin-bottom:14px;"><label class="label">Confirm New Password</label><input type="password" name="confirm_password" class="input" required placeholder="Repeat new password"></div>
+          <button type="submit" class="btn btn-ghost" style="width:100%;justify-content:center;"><i class="bi bi-shield-lock"></i> Update Password</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card fade-up s3">
+      <div class="card-header"><span class="card-title"><i class="bi bi-bell" style="color:var(--acid);margin-right:5px;"></i>Notifications</span></div>
+      <div class="card-body">
+        <form method="POST" action="{{ url_for('settings.update_notifications') }}">
+          {% for name, label, val in [
+            ('notifications_enabled', 'In-app notifications', user.get('notifications_enabled', True)),
+            ('email_alerts',          'Email threat alerts',  user.get('email_alerts', True)),
+          ] %}
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);">
+            <div>
+              <div style="font-size:13px;font-weight:500;">{{ label }}</div>
+            </div>
+            <label style="position:relative;display:inline-block;width:40px;height:22px;cursor:pointer;">
+              <input type="checkbox" name="{{ name }}" {% if val %}checked{% endif %} style="opacity:0;width:0;height:0;" onchange="this.form.submit()">
+              <span style="position:absolute;cursor:pointer;inset:0;background:{{ 'var(--cyan)' if val else 'var(--elevated)' }};border-radius:22px;transition:.3s;border:1px solid var(--border-hi);"></span>
+              <span style="position:absolute;width:16px;height:16px;border-radius:50%;background:white;top:2px;left:{{ '20px' if val else '2px' }};transition:.3s;"></span>
+            </label>
+          </div>
+          {% endfor %}
+        </form>
+      </div>
+    </div>
+
+    <div class="card fade-up s4">
+      <div class="card-header"><span class="card-title">Account Info</span></div>
+      <div class="card-body" style="padding:12px;">
+        <div class="osint-row"><div class="osint-key">Role</div><div class="osint-val"><span class="badge b-cyan">{{ user.role.replace('_',' ').title() }}</span></div></div>
+        <div class="osint-row"><div class="osint-key">Member since</div><div class="osint-val mono" style="font-size:10px;">{{ user.get('created_at').strftime('%b %d %Y') if user.get('created_at') else '—' }}</div></div>
+        <div class="osint-row"><div class="osint-key">Total Scans</div><div class="osint-val" style="font-family:var(--font-disp);font-weight:700;color:var(--cyan);">{{ scan_count }}</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

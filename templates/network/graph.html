@@ -1,0 +1,344 @@
+{% extends "base.html" %}
+{% block title %}Attack Graph{% endblock %}
+{% block page_title %}Live Attack Graph{% endblock %}
+
+{% block content %}
+<div class="section-header fade-up">
+  <div class="section-eyebrow">Force-Directed Network Visualization</div>
+  <div class="section-title">Attack Relationship Graph</div>
+  <div class="section-sub">Auto-refreshing D3.js graph · nodes: scans, IPs, countries, brands, campaigns, analysts, ASNs</div>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 280px;gap:16px;align-items:start;">
+
+  <!-- Graph -->
+  <div class="card fade-up s1">
+    <div class="card-header">
+      <span class="card-title"><i class="bi bi-diagram-3" style="color:var(--cyan);margin-right:5px;"></i>Threat Network</span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <select id="graphDays" onchange="reloadGraph()" class="input" style="width:auto;padding:4px 8px;font-size:10px;">
+          <option value="7">7 days</option>
+          <option value="30" selected>30 days</option>
+          <option value="60">60 days</option>
+        </select>
+        <button onclick="resetZoom()" class="btn btn-ghost btn-xs" title="Reset zoom"><i class="bi bi-arrows-fullscreen"></i></button>
+        <button onclick="reloadGraph()" class="btn btn-ghost btn-xs" title="Refresh now"><i class="bi bi-arrow-clockwise"></i></button>
+        <!-- UPGRADED: real auto-refresh indicator -->
+        <div class="live-pill" id="livePill"><div class="live-dot"></div><span id="liveLabel">LIVE</span></div>
+      </div>
+    </div>
+    <div id="graphContainer" style="position:relative;height:580px;overflow:hidden;">
+      <svg id="netGraph" style="width:100%;height:580px;"></svg>
+      <div style="position:absolute;bottom:12px;left:12px;font-family:var(--font-mono);font-size:9px;color:var(--text-3);">
+        Drag nodes · Scroll to zoom · Click to inspect · Double-click scan to open
+      </div>
+      <div class="map-tooltip" id="nodeTooltip" style="font-size:11px;"></div>
+      <div id="graphLoader" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,3,10,.6);border-radius:var(--radius-lg);">
+        <div style="text-align:center;">
+          <div class="spinner" style="margin:0 auto 12px;"></div>
+          <div class="mono" style="font-size:11px;color:var(--cyan);">Building attack graph…</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legend + Stats -->
+  <div style="display:flex;flex-direction:column;gap:12px;">
+
+    <div class="card fade-up s2">
+      <div class="card-header"><span class="card-title">Node Types</span></div>
+      <div class="card-body" style="padding:12px;">
+        {% for color, label, icon in [
+          ('#ff2d6b','Scan / Threat','bi-radar'),
+          ('#00bfff','IP Address','bi-hdd-network'),
+          ('#00c8ff','Analyst','bi-person'),
+          ('#9945ff','Campaign','bi-collection'),
+          ('#ffb700','Country','bi-globe'),
+          ('#00ff9d','Brand Target','bi-bullseye'),
+          ('rgba(0,200,255,.4)','ASN / Network','bi-diagram-2'),
+        ] %}
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:9px;">
+          <div style="width:12px;height:12px;border-radius:50%;background:{{ color }};box-shadow:0 0 6px {{ color }};flex-shrink:0;"></div>
+          <i class="bi {{ icon }}" style="font-size:12px;color:var(--text-3);"></i>
+          <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-2);">{{ label }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card fade-up s3">
+      <div class="card-header"><span class="card-title">Edge Types</span></div>
+      <div class="card-body" style="padding:12px;">
+        {% for color, label in [
+          ('#00c8ff','detected_by'),
+          ('#00bfff','resolves_to'),
+          ('#ff2d6b','targets'),
+          ('#9945ff','part_of'),
+          ('#ffb700','hosted_in'),
+          ('rgba(0,255,157,.5)','uses_asn'),
+        ] %}
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:9px;">
+          <div style="width:20px;height:2px;border-radius:1px;background:{{ color }};flex-shrink:0;"></div>
+          <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-2);">{{ label }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card fade-up s4">
+      <div class="card-header"><span class="card-title">Graph Stats</span></div>
+      <div class="card-body" style="padding:12px;">
+        <div class="osint-row"><div class="osint-key">Total Nodes</div><div class="osint-val" id="gs-nodes">—</div></div>
+        <div class="osint-row"><div class="osint-key">Total Edges</div><div class="osint-val" id="gs-edges">—</div></div>
+        <div class="osint-row"><div class="osint-key">Scan Nodes</div><div class="osint-val" id="gs-scans">—</div></div>
+        <div class="osint-row"><div class="osint-key">IP Nodes</div>    <div class="osint-val" id="gs-ips">—</div></div>
+        <div class="osint-row"><div class="osint-key">Countries</div>   <div class="osint-val" id="gs-countries">—</div></div>
+        <div class="osint-row"><div class="osint-key">Campaigns</div>   <div class="osint-val" id="gs-campaigns">—</div></div>
+        <div class="osint-row"><div class="osint-key">Brands Hit</div>  <div class="osint-val" id="gs-brands">—</div></div>
+        <div class="osint-row"><div class="osint-key">ASN Nodes</div>   <div class="osint-val" id="gs-asns">—</div></div>
+        <div class="osint-row"><div class="osint-key">Last Refresh</div><div class="osint-val mono" id="gs-refresh" style="font-size:10px;">—</div></div>
+      </div>
+    </div>
+
+    <!-- Selected node info -->
+    <div class="card fade-up s5" id="nodeInfo" style="display:none;">
+      <div class="card-header"><span class="card-title">Selected Node</span></div>
+      <div class="card-body" style="padding:12px;" id="nodeInfoBody"></div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const nodeColors = {
+  scan:     '#ff2d6b',
+  ip:       '#00bfff',
+  analyst:  '#00c8ff',
+  campaign: '#9945ff',
+  country:  '#ffb700',
+  brand:    '#00ff9d',
+  asn:      'rgba(0,200,255,.4)',
+};
+const edgeColors = {
+  detected_by: '#00c8ff',
+  resolves_to: '#00bfff',
+  targets:     '#ff2d6b',
+  part_of:     '#9945ff',
+  hosted_in:   '#ffb700',
+  uses_asn:    '#00ff9d',
+};
+
+let simulation, zoomBehavior, svgSel;
+let autoRefreshTimer = null;
+const AUTO_REFRESH_MS = 30000;  // 30s — real live refresh (UPGRADED)
+
+function nodeRadius(d) {
+  if (d.type === 'scan')     return Math.max(5, Math.min(14, 4 + (d.count || 1)));
+  if (d.type === 'ip')       return 7;
+  if (d.type === 'campaign') return 11;
+  if (d.type === 'brand')    return 10;
+  if (d.type === 'country')  return 9;
+  if (d.type === 'analyst')  return 8;
+  return 6;
+}
+
+async function loadGraph(silent=false) {
+  const days = document.getElementById('graphDays').value;
+  if (!silent) {
+    document.getElementById('graphLoader').style.display = 'flex';
+  }
+
+  let data;
+  try {
+    const r = await fetch(`/intelligence/network-graph/data?days=${days}`);
+    data = await r.json();
+  } catch(e) {
+    document.getElementById('graphLoader').style.display = 'none';
+    return;
+  }
+
+  // Update stats (UPGRADED: more fields)
+  const s = data.stats || {};
+  document.getElementById('gs-nodes').textContent     = s.total_nodes    || 0;
+  document.getElementById('gs-edges').textContent     = s.total_edges    || 0;
+  document.getElementById('gs-scans').textContent     = s.scan_nodes     || 0;
+  document.getElementById('gs-ips').textContent       = s.ip_nodes       || 0;
+  document.getElementById('gs-countries').textContent = s.country_nodes  || 0;
+  document.getElementById('gs-campaigns').textContent = s.campaign_nodes || 0;
+  document.getElementById('gs-brands').textContent    = s.brand_nodes    || 0;
+  document.getElementById('gs-asns').textContent      = s.asn_nodes      || 0;
+  document.getElementById('gs-refresh').textContent   = new Date().toLocaleTimeString();
+
+  const container = document.getElementById('graphContainer');
+  const W = container.offsetWidth, H = 580;
+
+  svgSel = d3.select('#netGraph').attr('viewBox', `0 0 ${W} ${H}`);
+  svgSel.selectAll('*').remove();
+
+  const g = svgSel.append('g');
+
+  zoomBehavior = d3.zoom().scaleExtent([0.1, 5]).on('zoom', e => g.attr('transform', e.transform));
+  svgSel.call(zoomBehavior);
+
+  if (!data.nodes?.length) {
+    g.append('text').attr('x', W/2).attr('y', H/2).attr('text-anchor','middle')
+      .attr('fill','rgba(0,200,255,.3)').attr('font-family','IBM Plex Mono').attr('font-size',12)
+      .text('No threat data yet — run some scans to populate the graph');
+    document.getElementById('graphLoader').style.display = 'none';
+    return;
+  }
+
+  // Arrow markers for directed edges
+  svgSel.append('defs').selectAll('marker')
+    .data(Object.entries(edgeColors))
+    .join('marker')
+      .attr('id', d => `arrow-${d[0]}`)
+      .attr('viewBox', '0 -4 8 8')
+      .attr('refX', 14).attr('refY', 0)
+      .attr('markerWidth', 5).attr('markerHeight', 5)
+      .attr('orient', 'auto')
+    .append('path')
+      .attr('d', 'M0,-4L8,0L0,4')
+      .attr('fill', d => d[1]);
+
+  // Links — width scaled by link_count
+  const link = g.append('g').selectAll('line')
+    .data(data.edges).join('line')
+    .attr('class','link')
+    .attr('stroke', d => edgeColors[d.type] || 'rgba(0,200,255,.2)')
+    .attr('stroke-width', d => Math.min(1 + (d.link_count || 1) * 0.3, 3))
+    .attr('stroke-opacity', 0.7)
+    .attr('marker-end', d => `url(#arrow-${d.type})`);
+
+  // Nodes
+  const node = g.append('g').selectAll('g')
+    .data(data.nodes).join('g')
+    .attr('class','node')
+    .call(d3.drag()
+      .on('start', (e,d) => { if(!e.active) simulation.alphaTarget(.3).restart(); d.fx=d.x; d.fy=d.y; })
+      .on('drag',  (e,d) => { d.fx=e.x; d.fy=e.y; })
+      .on('end',   (e,d) => { if(!e.active) simulation.alphaTarget(0); d.fx=null; d.fy=null; })
+    )
+    .on('click',    (e,d) => { e.stopPropagation(); showNodeInfo(d); })
+    // UPGRADED: double-click on scan node opens scan detail page
+    .on('dblclick', (e,d) => {
+      if (d.type === 'scan' && d.scan_id) {
+        window.open(`/scan/result/${d.scan_id}`, '_blank');
+      }
+    })
+    .on('mousemove', (e,d) => {
+      const tt   = document.getElementById('nodeTooltip');
+      const rect = document.getElementById('graphContainer').getBoundingClientRect();
+      tt.style.display = 'block';
+      tt.style.left    = (e.clientX - rect.left + 12) + 'px';
+      tt.style.top     = (e.clientY - rect.top  - 12) + 'px';
+      let extra = '';
+      if (d.type === 'scan')    extra = `<div style="font-size:9px;color:#ff2d6b;">Score: ${d.score||'?'} · ${d.label||''}</div>`;
+      if (d.type === 'ip')      extra = `<div style="font-size:9px;color:var(--text-3);">ISP: ${d.isp||'?'}${d.is_proxy?' · PROXY':''}</div>`;
+      if (d.type === 'country') extra = `<div style="font-size:9px;color:var(--text-3);">${d.country_code?.toUpperCase()||''}</div>`;
+      tt.innerHTML = `<div style="font-weight:700;margin-bottom:3px;">${d.label}</div><div style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);">${d.type.toUpperCase()}</div>${extra}`;
+    })
+    .on('mouseleave', () => document.getElementById('nodeTooltip').style.display='none');
+
+  node.append('circle')
+    .attr('r', nodeRadius)
+    .attr('fill', d => nodeColors[d.type] || 'rgba(0,200,255,.4)')
+    .attr('fill-opacity', d => d.type === 'scan' ? 0.75 : 0.9)
+    .attr('stroke', d => nodeColors[d.type] || 'rgba(0,200,255,.4)')
+    .attr('stroke-width', 1.5)
+    .attr('stroke-opacity', 0.6)
+    .style('filter', d => `drop-shadow(0 0 ${nodeRadius(d)*0.7}px ${nodeColors[d.type]||'rgba(0,200,255,.4)'})`);
+
+  node.append('text')
+    .attr('dy', d => nodeRadius(d) + 11)
+    .attr('text-anchor', 'middle')
+    .attr('fill', 'rgba(100,150,200,.65)')
+    .attr('font-size', 9)
+    .text(d => d.label.length > 18 ? d.label.slice(0,16)+'…' : d.label);
+
+  // Force simulation — ip nodes cluster closer to their scan parent
+  simulation = d3.forceSimulation(data.nodes)
+    .force('link',      d3.forceLink(data.edges).id(d=>d.id)
+                          .distance(d => d.type === 'resolves_to' ? 40 : 70)
+                          .strength(d => d.type === 'resolves_to' ? 0.8 : 0.4))
+    .force('charge',    d3.forceManyBody().strength(-150))
+    .force('center',    d3.forceCenter(W/2, H/2))
+    .force('collision', d3.forceCollide().radius(d => nodeRadius(d) + 10))
+    .on('tick', () => {
+      link.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y)
+          .attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);
+      node.attr('transform',d=>`translate(${d.x},${d.y})`);
+    });
+
+  document.getElementById('graphLoader').style.display = 'none';
+}
+
+function resetZoom() {
+  svgSel?.transition().duration(400).call(zoomBehavior.transform, d3.zoomIdentity);
+}
+
+function reloadGraph() {
+  if (simulation) simulation.stop();
+  loadGraph(false);
+  scheduleAutoRefresh();
+}
+
+function showNodeInfo(d) {
+  const el   = document.getElementById('nodeInfo');
+  const body = document.getElementById('nodeInfoBody');
+  el.style.display = 'block';
+  const col  = nodeColors[d.type] || 'var(--cyan)';
+
+  let extra = '';
+  if (d.type === 'scan') {
+    extra = `
+      ${d.score !== undefined ? `<div class="osint-row"><div class="osint-key">Score</div><div class="osint-val" style="color:#ff2d6b;font-weight:700;">${d.score}</div></div>` : ''}
+      ${d.scan_type ? `<div class="osint-row"><div class="osint-key">Type</div><div class="osint-val">${d.scan_type}</div></div>` : ''}
+      ${d.scan_id ? `<div class="osint-row"><div class="osint-key">Action</div><div class="osint-val"><a href="/scan/result/${d.scan_id}" target="_blank" style="color:var(--cyan);font-size:11px;">Open full report ↗</a></div></div>` : ''}
+    `;
+  } else if (d.type === 'ip') {
+    extra = `
+      ${d.isp ? `<div class="osint-row"><div class="osint-key">ISP</div><div class="osint-val">${d.isp}</div></div>` : ''}
+      <div class="osint-row"><div class="osint-key">Proxy</div><div class="osint-val">${d.is_proxy ? '⚠️ Yes' : 'No'}</div></div>
+      <div class="osint-row"><div class="osint-key">Hosting</div><div class="osint-val">${d.is_hosting ? 'Yes' : 'No'}</div></div>
+    `;
+  } else if (d.type === 'country') {
+    extra = `<div class="osint-row"><div class="osint-key">Code</div><div class="osint-val">${(d.country_code||'').toUpperCase()}</div></div>`;
+  } else if (d.type === 'campaign') {
+    extra = `<div class="osint-row"><div class="osint-key">Fingerprint</div><div class="osint-val mono" style="font-size:10px;">${d.fingerprint||''}</div></div>`;
+  }
+
+  body.innerHTML = `
+    <div class="osint-row"><div class="osint-key">Type</div><div class="osint-val"><span class="badge b-cyan">${d.type}</span></div></div>
+    <div class="osint-row"><div class="osint-key">Label</div><div class="osint-val" style="color:${col};">${d.label}</div></div>
+    ${extra}
+  `;
+}
+
+// UPGRADED: real auto-refresh every 30s (graph was previously static despite "LIVE" badge)
+function scheduleAutoRefresh() {
+  if (autoRefreshTimer) clearTimeout(autoRefreshTimer);
+  autoRefreshTimer = setTimeout(async () => {
+    document.getElementById('liveLabel').textContent = '↻';
+    await loadGraph(true);   // silent refresh — no loading overlay
+    document.getElementById('liveLabel').textContent = 'LIVE';
+    scheduleAutoRefresh();
+  }, AUTO_REFRESH_MS);
+}
+
+// Close node info on background click
+svgSel;
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('netGraph').addEventListener('click', (e) => {
+    if (e.target.tagName === 'svg') {
+      document.getElementById('nodeInfo').style.display = 'none';
+    }
+  });
+});
+
+loadGraph();
+scheduleAutoRefresh();
+</script>
+{% endblock %}

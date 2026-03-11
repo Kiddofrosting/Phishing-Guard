@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}PhishGuard Pro{% endblock %} — PhishGuard Pro</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <!-- Chart.js + D3 -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson@3.0.2/dist/topojson.min.js"></script>
+  <style>
+    /* page-specific overrides go here */
+    {% block extra_css %}{% endblock %}
+  </style>
+</head>
+<body>
+
+<!-- ═══ SIDEBAR ════════════════════════════════════════ -->
+<nav class="sidebar" id="sidebar">
+  <div class="sidebar-logo">
+    <a class="logo-mark" href="{{ url_for('dashboard.overview') }}">
+      <div class="logo-icon">🛡️</div>
+      <div>
+        <div class="logo-name">PHISHGUARD</div>
+        <div class="logo-tag">v3.0 — Pro Edition</div>
+      </div>
+    </a>
+  </div>
+
+  <div class="sidebar-section">
+    <div class="sidebar-section-label">Operations</div>
+    <a href="{{ url_for('dashboard.overview') }}" class="nav-item {% if request.endpoint and request.endpoint.startswith('dashboard') %}active{% endif %}">
+      <i class="bi bi-grid-1x2"></i> Command Center
+    </a>
+    <a href="{{ url_for('scan.scan_center') }}" class="nav-item {% if request.endpoint and request.endpoint.startswith('scan') %}active{% endif %}">
+      <i class="bi bi-radar"></i> Scan Engine
+    </a>
+    <a href="{{ url_for('threats.feed') }}" class="nav-item {% if request.endpoint and request.endpoint.startswith('threats') %}active{% endif %}">
+      <i class="bi bi-activity"></i> Live Threat Feed
+      <span class="nav-badge" id="sidebarThreatCount">—</span>
+    </a>
+    <a href="{{ url_for('history.index') }}" class="nav-item {% if request.endpoint and request.endpoint.startswith('history') %}active{% endif %}">
+      <i class="bi bi-clock-history"></i> Scan History
+    </a>
+  </div>
+
+  {% if user.role in ('super_admin', 'security_analyst', 'auditor') %}
+  <div class="sidebar-section">
+    <div class="sidebar-section-label">Intelligence</div>
+    <a href="{{ url_for('intelligence.index') }}" class="nav-item {% if request.endpoint and request.endpoint.startswith('intelligence') %}active{% endif %}">
+      <i class="bi bi-globe2"></i> OSINT &amp; Enrichment
+    </a>
+    <a href="{{ url_for('intelligence.network_graph') }}" class="nav-item {% if request.endpoint == 'intelligence.network_graph' %}active{% endif %}">
+      <i class="bi bi-diagram-3"></i> Attack Graph
+    </a>
+    <a href="{{ url_for('intelligence.campaigns') }}" class="nav-item {% if request.endpoint == 'intelligence.campaigns' %}active{% endif %}">
+      <i class="bi bi-collection"></i> Campaign Tracker
+    </a>
+    <a href="{{ url_for('analytics.index') }}" class="nav-item {% if request.endpoint and request.endpoint.startswith('analytics') %}active{% endif %}">
+      <i class="bi bi-bar-chart-line"></i> Analytics
+    </a>
+  </div>
+
+  <div class="sidebar-section">
+    <div class="sidebar-section-label">Management</div>
+    <a href="{{ url_for('threats.blacklist') }}" class="nav-item">
+      <i class="bi bi-shield-x"></i> Blacklist
+    </a>
+    <a href="{{ url_for('reports.index') }}" class="nav-item {% if request.endpoint and request.endpoint.startswith('reports') %}active{% endif %}">
+      <i class="bi bi-file-earmark-pdf"></i> Reports
+    </a>
+    {% if user.role == 'super_admin' %}
+    <a href="{{ url_for('users.index') }}" class="nav-item {% if request.endpoint and request.endpoint.startswith('users') %}active{% endif %}">
+      <i class="bi bi-people"></i> Users
+    </a>
+    {% endif %}
+    <a href="{{ url_for('audit.index') }}" class="nav-item {% if request.endpoint and request.endpoint.startswith('audit') %}active{% endif %}">
+      <i class="bi bi-journal-code"></i> Audit Trail
+    </a>
+  </div>
+  {% endif %}
+
+  <div class="sidebar-footer">
+    <div class="user-card">
+      <div class="user-avatar">{{ user.name[0].upper() }}</div>
+      <div class="user-info">
+        <div class="user-name">{{ user.name }}</div>
+        <div class="user-role">{{ user.role.replace('_',' ') }}</div>
+      </div>
+      <a href="{{ url_for('settings.index') }}" class="topbar-btn" style="width:26px;height:26px;font-size:12px;" title="Settings">
+        <i class="bi bi-gear"></i>
+      </a>
+    </div>
+  </div>
+</nav>
+
+<!-- ═══ TOPBAR ══════════════════════════════════════════ -->
+<header class="topbar">
+  <div class="live-pill">
+    <div class="live-dot"></div>
+    LIVE
+  </div>
+  <div class="topbar-title">{% block page_title %}Command Center{% endblock %}</div>
+  <div class="topbar-actions">
+    <!-- Live stats micro-display -->
+    <div style="display:flex;gap:16px;margin-right:8px;font-family:var(--font-mono);font-size:10px;">
+      <div style="text-align:center;">
+        <div id="hdr-total" style="color:var(--cyan);font-weight:600;font-size:13px;font-family:var(--font-disp)">—</div>
+        <div style="color:var(--text-3);">Scans</div>
+      </div>
+      <div style="text-align:center;">
+        <div id="hdr-threats" style="color:var(--plasma);font-weight:600;font-size:13px;font-family:var(--font-disp)">—</div>
+        <div style="color:var(--text-3);">Threats</div>
+      </div>
+    </div>
+    <a href="{{ url_for('scan.scan_center') }}" class="btn btn-primary btn-sm" style="margin-right:4px;">
+      <i class="bi bi-plus-lg"></i> Scan
+    </a>
+    <button class="topbar-btn" onclick="toggleNotifs()" title="Notifications">
+      <i class="bi bi-bell"></i>
+      {% if notif_count > 0 %}<div class="notif-dot"></div>{% endif %}
+    </button>
+    <a href="{{ url_for('settings.index') }}" class="topbar-btn" title="Settings">
+      <i class="bi bi-gear"></i>
+    </a>
+    <a href="{{ url_for('auth.logout') }}" class="topbar-btn" title="Sign Out">
+      <i class="bi bi-box-arrow-right"></i>
+    </a>
+  </div>
+</header>
+
+<!-- ═══ NOTIFICATION DRAWER ═════════════════════════════ -->
+<div class="notif-drawer" id="notifDrawer">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+    <span style="font-family:var(--font-disp);font-size:13px;font-weight:700;">Notifications</span>
+    <div style="display:flex;gap:6px;">
+      <button onclick="markAllRead()" class="btn btn-ghost btn-xs">Mark all read</button>
+      <button onclick="toggleNotifs()" class="btn btn-ghost btn-xs"><i class="bi bi-x"></i></button>
+    </div>
+  </div>
+  <div id="notifList">
+    <div style="color:var(--text-3);font-size:12px;text-align:center;padding:24px;">Loading…</div>
+  </div>
+</div>
+<div id="notifOverlay" onclick="toggleNotifs()" style="display:none;position:fixed;inset:0;z-index:750;"></div>
+
+<!-- ═══ MAIN CONTENT ════════════════════════════════════ -->
+<main class="main">
+  <!-- Flash messages -->
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      {% for category, message in messages %}
+      <div class="flash flash-{{ category if category != 'error' else 'danger' }} fade-up">
+        <i class="bi bi-{% if category == 'success' %}check-circle{% elif category == 'danger' or category == 'error' %}x-circle{% else %}info-circle{% endif %}"></i>
+        {{ message }}
+      </div>
+      {% endfor %}
+    {% endif %}
+  {% endwith %}
+
+  {% block content %}{% endblock %}
+</main>
+
+<!-- ═══ GLOBAL SCRIPTS ══════════════════════════════════ -->
+<script>
+// ── Live header stats (polls every 15s) ──────────────────
+async function refreshHeaderStats() {
+  try {
+    const r = await fetch('/live/stats');
+    const d = await r.json();
+    document.getElementById('hdr-total').textContent   = d.total_scans?.toLocaleString() || '—';
+    document.getElementById('hdr-threats').textContent = d.threats_today?.toLocaleString() || '—';
+    const el = document.getElementById('sidebarThreatCount');
+    if (el) { el.textContent = d.threats_today || '0'; el.className = d.threats_today > 0 ? 'nav-badge' : 'nav-badge green'; }
+  } catch(e) {}
+}
+refreshHeaderStats();
+setInterval(refreshHeaderStats, 15000);
+
+// ── Notification drawer ───────────────────────────────────
+function toggleNotifs() {
+  const d = document.getElementById('notifDrawer');
+  const o = document.getElementById('notifOverlay');
+  const open = d.classList.toggle('open');
+  o.style.display = open ? 'block' : 'none';
+  if (open) loadNotifs();
+}
+
+async function loadNotifs() {
+  try {
+    const r = await fetch('/notifications/');
+    const d = await r.json();
+    const el = document.getElementById('notifList');
+    if (!d.notifications?.length) {
+      el.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:24px;">All clear — no new alerts</div>';
+      return;
+    }
+    el.innerHTML = d.notifications.map(n => `
+      <div class="notif-item ${n.read ? '' : 'unread'}" onclick="markRead('${n.id}', this)">
+        <div style="font-size:12.5px;margin-bottom:3px;">${n.message}</div>
+        <div style="font-family:var(--font-mono);font-size:9.5px;color:var(--text-3);">${n.created_at || ''}</div>
+      </div>`).join('');
+  } catch(e) {}
+}
+
+async function markRead(id, el) {
+  await fetch(`/notifications/read/${id}`, { method: 'POST' });
+  el.classList.remove('unread');
+}
+
+async function markAllRead() {
+  await fetch('/notifications/read-all', { method: 'POST' });
+  document.querySelectorAll('.notif-item.unread').forEach(e => e.classList.remove('unread'));
+  document.querySelectorAll('.notif-dot').forEach(e => e.remove());
+}
+
+// ── Score ring helper ─────────────────────────────────────
+function scoreRing(containerId, score, size = 90) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  const color = score <= 30 ? '#00ff9d' : score <= 60 ? '#ffb700' : score <= 85 ? '#ff4d4d' : '#ff0033';
+  const r = (size / 2) - 8;
+  const circ = 2 * Math.PI * r;
+  const offset = circ * (1 - score / 100);
+  container.innerHTML = `
+    <div class="score-ring-wrap" style="width:${size}px;height:${size}px;">
+      <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+        <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none"
+          stroke="rgba(0,200,255,.08)" stroke-width="7"/>
+        <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none"
+          stroke="${color}" stroke-width="7"
+          stroke-dasharray="${circ}" stroke-dashoffset="${offset}"
+          stroke-linecap="round"
+          style="filter:drop-shadow(0 0 6px ${color});transition:stroke-dashoffset 1s ease;"
+          transform="rotate(-90 ${size/2} ${size/2})"/>
+      </svg>
+      <div class="score-ring-num" style="font-size:${size*0.22}px;color:${color};">${score}</div>
+    </div>`;
+}
+
+// ── Chart defaults ─────────────────────────────────────────
+if (typeof Chart !== 'undefined') {
+  Chart.defaults.color = 'rgba(90,140,190,.5)';
+  Chart.defaults.borderColor = 'rgba(0,200,255,.06)';
+  Chart.defaults.font.family = "'IBM Plex Mono', monospace";
+  Chart.defaults.font.size = 11;
+}
+
+// ── Risk color helper ─────────────────────────────────────
+function riskColor(score) {
+  return score <= 30 ? '#00ff9d' : score <= 60 ? '#ffb700' : score <= 85 ? '#ff4d4d' : '#ff0033';
+}
+function riskBadge(label) {
+  const map = {'SAFE':'b-safe','SUSPICIOUS':'b-warn','DANGEROUS':'b-danger','CONFIRMED PHISHING':'b-crit'};
+  return `<span class="badge ${map[label]||'b-cyan'}">${label}</span>`;
+}
+function typeBadge(t) {
+  const map = {url:'b-url',email:'b-email',sms:'b-sms',file:'b-file'};
+  const icons = {url:'link-45deg',email:'envelope',sms:'phone',file:'file-earmark'};
+  return `<span class="badge ${map[t]||'b-cyan'}"><i class="bi bi-${icons[t]||'question'}"></i>${t.toUpperCase()}</span>`;
+}
+</script>
+{% block extra_js %}{% endblock %}
+</body>
+</html>

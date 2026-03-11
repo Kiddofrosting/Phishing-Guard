@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}Scan Result — {{ scan.score }}{% endblock %}
+{% block page_title %}Scan Result{% endblock %}
+{% block content %}
+{% set col = "#00ff9d" if scan.score<=30 else "#ffb700" if scan.score<=60 else "#ff4d4d" if scan.score<=85 else "#ff0033" %}
+{% set label_cls = "b-safe" if scan.score<=30 else "b-warn" if scan.score<=60 else "b-danger" if scan.score<=85 else "b-crit" %}
+{% set type_icons = {'url':'link-45deg','email':'envelope','sms':'phone','file':'file-earmark'} %}
+
+<div style="display:flex;align-items:center;gap:12px;margin-bottom:22px;">
+  <a href="{{ url_for('history.index') }}" class="btn btn-ghost btn-sm"><i class="bi bi-arrow-left"></i> Back</a>
+  <div style="flex:1;font-family:var(--font-mono);font-size:11px;color:var(--text-3);">
+    Scan ID: {{ scan._id }} · {{ scan.created_at.strftime('%d %b %Y %H:%M:%S UTC') if scan.created_at else '—' }}
+  </div>
+  {% if user.role in ('super_admin','security_analyst') %}
+  <a href="{{ url_for('intelligence.index') }}" class="btn btn-acid btn-sm"><i class="bi bi-globe2"></i> OSINT Enrich</a>
+  {% endif %}
+</div>
+
+<div style="display:grid;grid-template-columns:300px 1fr;gap:16px;align-items:start;">
+
+  <!-- Score + meta -->
+  <div style="display:flex;flex-direction:column;gap:12px;">
+    <div class="card fade-up s1">
+      <div class="card-body" style="text-align:center;padding:28px 20px;">
+        <div id="scoreRingEl" style="margin:0 auto 14px;display:inline-block;"></div>
+        <div class="badge {{ label_cls }}" style="font-size:12px;padding:5px 12px;margin-bottom:12px;">{{ scan.label }}</div>
+        {% if scan.blacklisted %}
+        <div style="padding:8px;background:var(--plasma-dim);border:1px solid rgba(255,45,107,.2);border-radius:var(--radius);font-size:11.5px;color:var(--plasma);margin-bottom:8px;">
+          <i class="bi bi-ban"></i> Blacklisted — {{ scan.blacklist_source }}
+        </div>
+        {% endif %}
+        <div class="osint-row"><div class="osint-key">Type</div><div class="osint-val"><span class="badge b-{{ scan.scan_type }}"><i class="bi bi-{{ type_icons.get(scan.scan_type,'question') }}"></i>{{ scan.scan_type.upper() }}</span></div></div>
+        <div class="osint-row"><div class="osint-key">Raw Score</div><div class="osint-val" style="font-family:var(--font-disp);font-weight:800;font-size:20px;color:{{ col }};">{{ scan.score }}<span style="font-size:11px;color:var(--text-3);">/100</span></div></div>
+        <div class="osint-row"><div class="osint-key">Analyst</div><div class="osint-val">{{ user.name }}</div></div>
+        <div class="osint-row"><div class="osint-key">Date</div><div class="osint-val" style="font-size:10px;">{{ scan.created_at.strftime('%d %b %Y') if scan.created_at else '—' }}</div></div>
+      </div>
+    </div>
+
+    {% if scan.get('geo_data') and scan.geo_data.get('country') %}
+    <div class="card fade-up s2">
+      <div class="card-header"><span class="card-title"><i class="bi bi-globe2" style="color:var(--cyan);margin-right:4px;"></i>Origin</span></div>
+      <div class="card-body" style="padding:12px;">
+        {% set g = scan.geo_data %}
+        <div class="osint-row"><div class="osint-key">Country</div><div class="osint-val">{{ g.get('country','—') }}</div></div>
+        <div class="osint-row"><div class="osint-key">City</div><div class="osint-val">{{ g.get('city','—') }}</div></div>
+        <div class="osint-row"><div class="osint-key">ISP</div><div class="osint-val" style="font-size:10px;">{{ g.get('isp','—')[:30] }}</div></div>
+        <div class="osint-row"><div class="osint-key">Proxy</div><div class="osint-val" style="color:{{ 'var(--plasma)' if g.get('is_proxy') else 'var(--acid)' }};">{{ '⚠ YES' if g.get('is_proxy') else '✓ No' }}</div></div>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- PDF report button -->
+    {% if user.role in ('super_admin','security_analyst','auditor') %}
+    <a href="{{ url_for('reports.single_scan', scan_id=scan._id) }}" class="btn btn-ghost" style="width:100%;justify-content:center;">
+      <i class="bi bi-file-earmark-pdf"></i> Export PDF Report
+    </a>
+    {% endif %}
+  </div>
+
+  <!-- Details -->
+  <div style="display:flex;flex-direction:column;gap:12px;">
+
+    <!-- Target -->
+    <div class="card fade-up s1">
+      <div class="card-header"><span class="card-title">Scanned Target</span></div>
+      <div class="card-body">
+        <div style="font-family:var(--font-mono);font-size:12.5px;color:var(--cyan);word-break:break-all;padding:10px;background:var(--deep);border-radius:var(--radius);border:1px solid var(--border);">{{ scan.input }}</div>
+      </div>
+    </div>
+
+    <!-- Flags -->
+    <div class="card fade-up s2">
+      <div class="card-header">
+        <span class="card-title">Detection Flags</span>
+        <span class="badge {{ 'b-danger' if scan.flags|length > 0 else 'b-safe' }}">{{ scan.flags|length }} flags</span>
+      </div>
+      <div style="padding:4px 14px 10px;">
+        {% for flag in scan.flags %}
+        <div class="flag-item">
+          <div class="flag-bullet"></div>
+          <div class="flag-text">{{ flag }}</div>
+        </div>
+        {% else %}
+        <div style="padding:12px 0;color:var(--acid);font-size:12.5px;"><i class="bi bi-check-circle"></i> No suspicious flags detected</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Score breakdown -->
+    {% if scan.breakdown %}
+    <div class="card fade-up s3">
+      <div class="card-header"><span class="card-title">Score Breakdown</span></div>
+      {% for key, val in scan.breakdown.items() %}
+      {% set pts = val.points if val.points else 0 %}
+      {% set c = 'var(--acid)' if pts==0 else 'var(--amber)' if pts<10 else 'var(--danger)' %}
+      <div class="breakdown-row" style="padding:9px 16px;">
+        <div class="breakdown-label">{{ key.replace('_',' ').title() }}</div>
+        <div class="breakdown-bar"><div class="breakdown-fill" style="width:{{ [pts*5,100]|min }}%;background:{{ c }};"></div></div>
+        <div class="breakdown-pts" style="color:{{ c }};">+{{ pts }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- URL sub-results -->
+    {% if scan.url_results %}
+    <div class="card fade-up s4">
+      <div class="card-header"><span class="card-title">Embedded URL Results</span><span class="badge b-cyan">{{ scan.url_results|length }}</span></div>
+      <div style="overflow-x:auto;">
+        <table class="tbl">
+          <thead><tr><th>URL</th><th>Score</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for u in scan.url_results %}
+            {% set uc = "#00ff9d" if u.score<=30 else "#ffb700" if u.score<=60 else "#ff4d4d" %}
+            <tr>
+              <td class="mono truncate" style="max-width:280px;font-size:11px;color:var(--cyan);">{{ u.url[:80] }}</td>
+              <td style="font-family:var(--font-disp);font-weight:700;color:{{ uc }};">{{ u.score }}</td>
+              <td><span class="badge {{ 'b-safe' if u.score<=30 else 'b-warn' if u.score<=60 else 'b-danger' }}">{{ u.label }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Comments -->
+    <div class="card fade-up s5">
+      <div class="card-header"><span class="card-title">Analyst Comments</span><span class="badge b-cyan">{{ scan.comments|length }}</span></div>
+      <div style="padding:12px 14px;">
+        {% for c in scan.comments %}
+        <div class="comment-card">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+            <div class="comment-avatar">{{ c.name[0].upper() if c.name else '?' }}</div>
+            <span style="font-size:12px;font-weight:600;">{{ c.name }}</span>
+            <span style="font-family:var(--font-mono);font-size:9.5px;color:var(--text-3);margin-left:auto;">{{ c.created_at.strftime('%b %d %H:%M') if c.created_at else '—' }}</span>
+          </div>
+          <div class="comment-body">{{ c.text }}</div>
+        </div>
+        {% else %}
+        <div style="color:var(--text-3);font-size:12px;padding:8px 0;">No comments yet</div>
+        {% endfor %}
+        <div style="margin-top:12px;">
+          <textarea id="newComment" class="input" rows="2" placeholder="Add analyst notes…" style="margin-bottom:8px;"></textarea>
+          <button onclick="submitComment()" class="btn btn-ghost btn-sm"><i class="bi bi-send"></i> Submit</button>
+          <span id="cmtOk" style="display:none;margin-left:8px;font-size:12px;color:var(--acid);"><i class="bi bi-check-circle"></i> Saved</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+scoreRing('scoreRingEl', {{ scan.score }}, 100);
+async function submitComment() {
+  const text = document.getElementById('newComment').value.trim();
+  if (!text) return;
+  const fd = new FormData(); fd.append('comment', text);
+  const r = await fetch('/scan/comment/{{ scan._id }}', {method:'POST', body:fd});
+  const d = await r.json();
+  if (d.ok) {
+    document.getElementById('newComment').value = '';
+    const m = document.getElementById('cmtOk');
+    m.style.display='inline'; setTimeout(()=>m.style.display='none', 2500);
+    location.reload();
+  }
+}
+</script>
+{% endblock %}

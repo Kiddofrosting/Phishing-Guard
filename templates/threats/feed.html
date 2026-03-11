@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% block title %}Live Threat Feed{% endblock %}
+{% block page_title %}Live Threat Feed{% endblock %}
+
+{% block content %}
+<div class="section-header fade-up">
+  <div class="section-eyebrow">Real-Time Monitoring</div>
+  <div class="section-title">Live Threat Feed</div>
+  <div class="section-sub">Streaming threats via Server-Sent Events — updates in real time</div>
+</div>
+
+<!-- Stats bar -->
+<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:20px;">
+  <div class="stat-card c-plasma fade-up s1">
+    <div class="stat-icon si-plasma"><i class="bi bi-exclamation-triangle"></i></div>
+    <div class="stat-value" id="ft-total">{{ total }}</div>
+    <div class="stat-label">Total Threats</div>
+  </div>
+  <div class="stat-card c-amber fade-up s2">
+    <div class="stat-icon si-amber"><i class="bi bi-clock"></i></div>
+    <div class="stat-value" id="ft-today">—</div>
+    <div class="stat-label">Today</div>
+  </div>
+  <div class="stat-card c-cyan fade-up s3">
+    <div class="stat-icon si-cyan"><i class="bi bi-lightning"></i></div>
+    <div class="stat-value" id="ft-hour">—</div>
+    <div class="stat-label">Last Hour</div>
+  </div>
+  <div class="stat-card c-acid fade-up s4">
+    <div class="stat-icon si-acid"><i class="bi bi-people"></i></div>
+    <div class="stat-value" id="ft-active">—</div>
+    <div class="stat-label">Active Analysts</div>
+  </div>
+  <div class="stat-card c-violet fade-up s5">
+    <div class="stat-icon si-violet"><i class="bi bi-ban"></i></div>
+    <div class="stat-value" id="ft-bl">—</div>
+    <div class="stat-label">Blacklisted</div>
+  </div>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 320px;gap:16px;">
+
+  <!-- Main feed -->
+  <div class="card fade-up s1">
+    <div class="card-header">
+      <span class="card-title"><i class="bi bi-activity" style="color:var(--plasma);margin-right:5px;"></i>Threat Stream</span>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <div class="live-pill"><div class="live-dot"></div>SSE STREAM</div>
+        <button onclick="clearFeed()" class="btn btn-ghost btn-xs"><i class="bi bi-trash"></i> Clear</button>
+        <button onclick="pauseFeed()" class="btn btn-ghost btn-xs" id="pauseBtn"><i class="bi bi-pause"></i> Pause</button>
+      </div>
+    </div>
+    <!-- Filter bar -->
+    <div style="padding:10px 14px;border-bottom:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;">
+      {% for t,ic in [('all','grid'),('url','link-45deg'),('email','envelope'),('sms','phone'),('file','file-earmark')] %}
+      <button class="btn btn-ghost btn-xs {% if t=='all' %}btn-primary{% endif %}" onclick="filterType('{{ t }}',this)">
+        <i class="bi bi-{{ ic }}"></i> {{ t.upper() }}
+      </button>
+      {% endfor %}
+      <div style="margin-left:auto;font-family:var(--font-mono);font-size:10px;color:var(--text-3);" id="feedCountLabel">Showing all</div>
+    </div>
+    <div id="threatFeed" style="max-height:600px;overflow-y:auto;">
+      {% for scan in scans %}
+      {% set c = 'si-plasma' if scan.score > 85 else 'si-amber' if scan.score > 60 else 'si-cyan' %}
+      {% set col = '#ff0033' if scan.score > 85 else '#ff4d4d' if scan.score > 60 else '#ffb700' %}
+      <div class="feed-row" data-type="{{ scan.scan_type }}">
+        <div class="feed-icon" style="background:{{ 'var(--plasma-dim)' if scan.score>60 else 'var(--amber-dim)' }};">
+          <i class="bi bi-{{ {'url':'link-45deg','email':'envelope','sms':'phone','file':'file-earmark'}.get(scan.scan_type,'question') }}" style="color:{{ col }};"></i>
+        </div>
+        <div style="flex:1;min-width:0;">
+          <div class="feed-target">{{ scan.input[:80] }}</div>
+          <div class="feed-meta">
+            <span class="badge {{ 'b-crit' if scan.score>85 else 'b-danger' if scan.score>60 else 'b-warn' }}">{{ scan.label }}</span>
+            {% if scan.blacklisted %}<span class="badge b-danger"><i class="bi bi-ban"></i>Blacklisted</span>{% endif %}
+            <span>{{ scan.user_name }}</span>
+            {% if scan.get('geo_data',{}).get('country') %}<span>🌍 {{ scan.geo_data.country }}</span>{% endif %}
+            <span style="color:var(--text-3);">{{ scan.created_at.strftime('%b %d %H:%M:%S') if scan.created_at else '' }}</span>
+          </div>
+          {% if scan.flags %}
+          <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">
+            {% for flag in scan.flags[:2] %}
+            <span style="font-family:var(--font-mono);font-size:9px;color:var(--amber);">⚠ {{ flag[:45] }}</span>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+        <div style="text-align:right;flex-shrink:0;">
+          <div class="feed-score" style="color:{{ col }};">{{ scan.score }}</div>
+          <a href="/scan/result/{{ scan._id }}" class="btn btn-ghost btn-xs" style="margin-top:4px;"><i class="bi bi-eye"></i></a>
+        </div>
+      </div>
+      {% else %}
+      <div style="padding:48px;text-align:center;color:var(--text-3);" id="emptyFeed">
+        <i class="bi bi-shield-check" style="font-size:40px;display:block;margin-bottom:10px;color:var(--acid);opacity:.4;"></i>
+        <div style="font-family:var(--font-mono);font-size:11px;">No threats detected yet — feed will update automatically</div>
+      </div>
+      {% endfor %}
+    </div>
+    <!-- Pagination -->
+    {% if total > per_page %}
+    <div style="padding:10px 14px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:center;gap:8px;">
+      {% if page > 1 %}<a href="?page={{ page-1 }}" class="btn btn-ghost btn-sm"><i class="bi bi-chevron-left"></i></a>{% endif %}
+      <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3);">Page {{ page }} of {{ ((total/per_page)|round(0,'ceil'))|int }}</span>
+      {% if (page*per_page) < total %}<a href="?page={{ page+1 }}" class="btn btn-ghost btn-sm"><i class="bi bi-chevron-right"></i></a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Sidebar: Latest threat detail + mini chart -->
+  <div style="display:flex;flex-direction:column;gap:14px;">
+
+    <!-- Latest threat card -->
+    <div class="card fade-up s2" id="latestThreat">
+      <div class="card-header"><span class="card-title">Latest Threat</span><div class="live-pill"><div class="live-dot"></div>LIVE</div></div>
+      <div class="card-body" style="text-align:center;padding:20px;">
+        <div id="ltRing" style="margin-bottom:10px;"></div>
+        <div id="ltLabel" style="font-family:var(--font-disp);font-size:16px;font-weight:700;margin-bottom:4px;"></div>
+        <div id="ltInput" style="font-family:var(--font-mono);font-size:10px;color:var(--cyan);word-break:break-all;margin-bottom:8px;"></div>
+        <div id="ltMeta" style="font-size:11px;color:var(--text-3);"></div>
+        <a id="ltLink" href="#" class="btn btn-ghost btn-sm" style="margin-top:10px;width:100%;justify-content:center;"><i class="bi bi-eye"></i> View Report</a>
+      </div>
+    </div>
+
+    <!-- Threat rate mini chart -->
+    <div class="card fade-up s3">
+      <div class="card-header"><span class="card-title">24h Threat Rate</span></div>
+      <div class="card-body" style="padding:12px;">
+        <canvas id="rateChart" height="80"></canvas>
+      </div>
+    </div>
+
+    <!-- Top analysts today -->
+    <div class="card fade-up s4">
+      <div class="card-header"><span class="card-title">Top Analysts Today</span></div>
+      <div class="card-body" style="padding:12px;">
+        {% for a in top_analysts %}
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+          <div class="comment-avatar">{{ a.name[0].upper() }}</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:12px;font-weight:500;">{{ a.name }}</div>
+            <div style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);">{{ a.role.replace('_',' ') }}</div>
+          </div>
+          <span style="font-family:var(--font-disp);font-size:14px;font-weight:700;color:var(--cyan);">{{ a.count }}</span>
+        </div>
+        {% else %}
+        <div style="color:var(--text-3);font-size:12px;">No scan activity today</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Live stats
+async function refreshFeedStats() {
+  try {
+    const d = await (await fetch('/live/stats')).json();
+    document.getElementById('ft-today').textContent  = d.threats_today || 0;
+    document.getElementById('ft-hour').textContent   = d.scans_last_hour || 0;
+    document.getElementById('ft-active').textContent = d.active_users || 0;
+    document.getElementById('ft-bl').textContent     = d.blacklist_count || 0;
+    if (d.latest_threat) {
+      const lt = d.latest_threat;
+      const col = lt.score<=30?'#00ff9d':lt.score<=60?'#ffb700':lt.score<=85?'#ff4d4d':'#ff0033';
+      scoreRing('ltRing', lt.score, 72);
+      document.getElementById('ltLabel').innerHTML = `<span style="color:${col}">${lt.label}</span>`;
+      document.getElementById('ltInput').textContent = lt.input;
+      document.getElementById('ltMeta').textContent = lt.scan_type.toUpperCase() + ' · ' + lt.time;
+      document.getElementById('ltLink').href = `/scan/result/${lt.id}`;
+    }
+  } catch(e) {}
+}
+refreshFeedStats();
+setInterval(refreshFeedStats, 5000);
+
+// SSE for new threats
+let paused = false, filterActive = 'all';
+const feed = document.getElementById('threatFeed');
+
+function connectSSE() {
+  const es = new EventSource('/live/stream');
+  es.onmessage = e => {
+    const d = JSON.parse(e.data);
+    if (d.type !== 'threat' || paused) return;
+    if (filterActive !== 'all' && d.scan_type !== filterActive) return;
+    const empty = document.getElementById('emptyFeed');
+    if (empty) empty.remove();
+    const col = riskColor(d.score);
+    const icons = {url:'link-45deg',email:'envelope',sms:'phone',file:'file-earmark'};
+    const row = document.createElement('div');
+    row.className = 'feed-row';
+    row.dataset.type = d.scan_type;
+    row.innerHTML = `
+      <div class="feed-icon" style="background:${d.score>60?'var(--plasma-dim)':'var(--amber-dim)'};">
+        <i class="bi bi-${icons[d.scan_type]||'question'}" style="color:${col};"></i>
+      </div>
+      <div style="flex:1;min-width:0;">
+        <div class="feed-target">${d.input}</div>
+        <div class="feed-meta">
+          ${riskBadge(d.label)}
+          <span>${d.analyst}</span>
+          ${d.country?`<span>🌍 ${d.country}</span>`:''}
+          ${(d.flags||[]).slice(0,1).map(f=>`<span style="color:var(--amber);font-size:9px;">⚠ ${f.substring(0,40)}</span>`).join('')}
+        </div>
+      </div>
+      <div style="text-align:right;flex-shrink:0;">
+        <div class="feed-score" style="color:${col};">${d.score}</div>
+        <a href="/scan/result/${d.id}" class="btn btn-ghost btn-xs" style="margin-top:4px;"><i class="bi bi-eye"></i></a>
+      </div>`;
+    feed.insertBefore(row, feed.firstChild);
+    document.getElementById('ft-total').textContent = parseInt(document.getElementById('ft-total').textContent||0)+1;
+  };
+  es.onerror = () => setTimeout(connectSSE, 5000);
+}
+try { connectSSE(); } catch(e) {}
+
+function clearFeed() { feed.innerHTML = '<div style="padding:32px;text-align:center;color:var(--text-3);font-family:var(--font-mono);font-size:11px;">Feed cleared — new threats will appear here</div>'; }
+function pauseFeed() {
+  paused = !paused;
+  document.getElementById('pauseBtn').innerHTML = paused
+    ? '<i class="bi bi-play"></i> Resume'
+    : '<i class="bi bi-pause"></i> Pause';
+}
+function filterType(t, btn) {
+  filterActive = t;
+  document.querySelectorAll('.card-header .btn').forEach(b => b.classList.remove('btn-primary'));
+  btn.classList.add('btn-primary');
+  document.querySelectorAll('.feed-row').forEach(r => {
+    r.style.display = (t==='all' || r.dataset.type===t) ? 'flex' : 'none';
+  });
+  const vis = document.querySelectorAll('.feed-row:not([style*="none"])').length;
+  document.getElementById('feedCountLabel').textContent = `Showing ${vis} ${t==='all'?'total':t.toUpperCase()}`;
+}
+
+// 24h rate chart — mock hourly data (replace with real endpoint if desired)
+const hours = Array.from({length:24},(_,i)=>`${i}h`);
+const hourlyData = {{ hourly_data | tojson }};
+new Chart(document.getElementById('rateChart'), {
+  type: 'bar',
+  data: {
+    labels: hours,
+    datasets: [{
+      data: hourlyData,
+      backgroundColor: hourlyData.map(v => v>5?'rgba(255,45,107,.6)':v>2?'rgba(255,183,0,.5)':'rgba(0,200,255,.4)'),
+      borderRadius: 3, borderSkipped: false,
+    }]
+  },
+  options: {
+    responsive:true,
+    plugins:{legend:{display:false}},
+    scales:{
+      x:{ticks:{font:{size:8},maxTicksLimit:8}},
+      y:{beginAtZero:true,ticks:{font:{size:8}}}
+    }
+  }
+});
+</script>
+{% endblock %}

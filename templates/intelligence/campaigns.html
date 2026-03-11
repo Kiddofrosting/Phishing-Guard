@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Campaign Tracker{% endblock %}
+{% block page_title %}Campaign Tracker{% endblock %}
+{% block content %}
+<div class="section-header fade-up">
+  <div class="section-eyebrow">Threat Clustering</div>
+  <div class="section-title">Active Phishing Campaigns</div>
+  <div class="section-sub">Grouped by threat fingerprint — identifies coordinated attack infrastructure</div>
+</div>
+{% if campaigns %}
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;">
+  {% for c in campaigns %}
+  <div class="card fade-up">
+    <div class="card-header">
+      <span class="card-title mono" style="color:var(--cyan);">{{ c.fingerprint[:8].upper() }}</span>
+      <span class="badge b-danger" style="animation:pdot 2s infinite;">● ACTIVE</span>
+    </div>
+    <div class="card-body">
+      <div class="osint-row"><div class="osint-key">Target</div><div class="osint-val" style="color:var(--plasma);font-weight:700;">{{ c.targeted_brand }}</div></div>
+      <div class="osint-row"><div class="osint-key">Scans</div><div class="osint-val" style="font-family:var(--font-disp);font-size:18px;font-weight:800;color:var(--plasma);">{{ c.scan_count }}</div></div>
+      <div class="osint-row"><div class="osint-key">Avg Score</div><div class="osint-val" style="font-family:var(--font-disp);font-weight:700;color:{{ '#ff0033' if c.avg_score>85 else '#ff4d4d' }};">{{ c.avg_score }}</div></div>
+      <div class="osint-row"><div class="osint-key">Types</div>
+        <div class="osint-val">{% for t in c.scan_types %}<span class="badge b-{{ t }}" style="margin-left:3px;">{{ t }}</span>{% endfor %}</div>
+      </div>
+      <div class="osint-row"><div class="osint-key">First Seen</div><div class="osint-val mono" style="font-size:10px;">{{ c.first_seen.strftime('%b %d %H:%M') if c.first_seen else '—' }}</div></div>
+      <div class="osint-row"><div class="osint-key">Last Seen</div><div class="osint-val mono" style="font-size:10px;">{{ c.last_seen.strftime('%b %d %H:%M') if c.last_seen else '—' }}</div></div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card" style="padding:64px;text-align:center;color:var(--text-3);">
+  <i class="bi bi-shield-check" style="font-size:48px;display:block;margin-bottom:14px;color:var(--acid);opacity:.4;"></i>
+  <div style="font-family:var(--font-disp);font-size:18px;font-weight:700;margin-bottom:6px;">No Active Campaigns</div>
+  <div style="font-size:13px;">No coordinated phishing campaigns detected in current scan data.</div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Scan History{% endblock %}
+{% block page_title %}Scan History{% endblock %}
+{% block content %}
+<div class="section-header fade-up">
+  <div class="section-eyebrow">Audit Trail</div>
+  <div class="section-title">Scan History</div>
+  <div class="section-sub">{{ total }} total scans — searchable, filterable, exportable</div>
+</div>
+
+<!-- Search + Filters -->
+<div class="card fade-up s1" style="margin-bottom:16px;">
+  <div class="card-body" style="padding:14px;">
+    <div style="display:grid;grid-template-columns:1fr auto auto auto auto;gap:10px;align-items:end;">
+      <div>
+        <label class="label">Search</label>
+        <input type="text" id="searchInput" class="input" placeholder="Search by URL, email, domain…" value="{{ search }}">
+      </div>
+      <div>
+        <label class="label">Type</label>
+        <select id="typeFilter" class="input" style="width:120px;">
+          <option value="" {% if not type_filter %}selected{% endif %}>All Types</option>
+          {% for t in ['url','email','sms','file'] %}
+          <option value="{{ t }}" {% if type_filter==t %}selected{% endif %}>{{ t.upper() }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="label">Status</label>
+        <select id="statusFilter" class="input" style="width:140px;">
+          <option value="" {% if not status_filter %}selected{% endif %}>All Statuses</option>
+          {% for s in ['SAFE','SUSPICIOUS','DANGEROUS','CONFIRMED PHISHING'] %}
+          <option value="{{ s }}" {% if status_filter==s %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="label">Period</label>
+        <select id="periodFilter" class="input" style="width:120px;">
+          <option value="" {% if not period_filter %}selected{% endif %}>All Time</option>
+          <option value="today" {% if period_filter=='today' %}selected{% endif %}>Today</option>
+          <option value="week"  {% if period_filter=='week'  %}selected{% endif %}>This Week</option>
+          <option value="month" {% if period_filter=='month' %}selected{% endif %}>This Month</option>
+        </select>
+      </div>
+      <div>
+        <label class="label" style="opacity:0;">.</label>
+        <button onclick="applyFilters()" class="btn btn-primary"><i class="bi bi-funnel"></i> Filter</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Table -->
+<div class="card fade-up s2">
+  <div class="card-header">
+    <span class="card-title">Results</span>
+    <div style="display:flex;gap:8px;">
+      <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3);">{{ scans|length }} of {{ total }}</span>
+      {% if user.role in ('super_admin','security_analyst','auditor') %}
+      <a href="{{ url_for('reports.index') }}" class="btn btn-ghost btn-xs"><i class="bi bi-file-earmark-pdf"></i> Export</a>
+      {% endif %}
+    </div>
+  </div>
+  <div style="overflow-x:auto;">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Target</th>
+          <th>Score</th>
+          <th>Status</th>
+          <th>Flags</th>
+          {% if user.role in ('super_admin','security_analyst','auditor') %}<th>Analyst</th>{% endif %}
+          <th>Date</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for scan in scans %}
+        {% set c = "#00ff9d" if scan.score<=30 else "#ffb700" if scan.score<=60 else "#ff4d4d" if scan.score<=85 else "#ff0033" %}
+        {% set type_icons = {'url':'link-45deg','email':'envelope','sms':'phone','file':'file-earmark'} %}
+        <tr>
+          <td><span class="badge b-{{ scan.scan_type }}"><i class="bi bi-{{ type_icons.get(scan.scan_type,'question') }}"></i>{{ scan.scan_type.upper() }}</span></td>
+          <td class="mono truncate" style="max-width:220px;font-size:11px;color:var(--cyan);">{{ scan.input[:70] }}</td>
+          <td>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <div style="width:44px;height:3px;border-radius:2px;background:var(--deep);overflow:hidden;">
+                <div style="width:{{ scan.score }}%;height:100%;background:{{ c }};border-radius:2px;"></div>
+              </div>
+              <span style="font-family:var(--font-disp);font-weight:700;font-size:13px;color:{{ c }};">{{ scan.score }}</span>
+            </div>
+          </td>
+          <td>
+            <span class="badge {{ 'b-safe' if scan.score<=30 else 'b-warn' if scan.score<=60 else 'b-danger' if scan.score<=85 else 'b-crit' }}">
+              {{ scan.label }}
+            </span>
+            {% if scan.blacklisted %}<span class="badge b-crit" style="margin-left:3px;"><i class="bi bi-ban"></i></span>{% endif %}
+          </td>
+          <td>
+            {% if scan.flags %}
+            <span style="font-family:var(--font-mono);font-size:10px;color:var(--amber);">{{ scan.flags|length }} flag{{ 's' if scan.flags|length!=1 else '' }}</span>
+            {% else %}
+            <span style="font-size:11px;color:var(--acid);">Clean</span>
+            {% endif %}
+          </td>
+          {% if user.role in ('super_admin','security_analyst','auditor') %}
+          <td style="font-size:12px;">{{ scan.user_name }}</td>
+          {% endif %}
+          <td style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);">
+            {{ scan.created_at.strftime('%b %d %H:%M') if scan.created_at else '—' }}
+          </td>
+          <td>
+            <div style="display:flex;gap:4px;">
+              <a href="/scan/result/{{ scan._id }}" class="btn btn-ghost btn-xs" title="View"><i class="bi bi-eye"></i></a>
+              {% if user.role in ('super_admin','security_analyst') %}
+              <button onclick="quickOSINT('{{ scan.input[:100] }}')" class="btn btn-ghost btn-xs" title="OSINT"><i class="bi bi-globe2"></i></button>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-3);">
+          No scans found. <a href="{{ url_for('scan.scan_center') }}" style="color:var(--cyan);">Start scanning →</a>
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Pagination -->
+  {% if total > per_page %}
+  <div style="padding:12px 16px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:center;gap:8px;">
+    {% if page > 1 %}<a href="?page={{ page-1 }}&search={{ search }}&type={{ type_filter }}&status={{ status_filter }}&period={{ period_filter }}" class="btn btn-ghost btn-sm"><i class="bi bi-chevron-left"></i></a>{% endif %}
+    <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3);">Page {{ page }} of {{ ((total/per_page)|round(0,'ceil'))|int }}</span>
+    {% if (page*per_page) < total %}<a href="?page={{ page+1 }}&search={{ search }}&type={{ type_filter }}&status={{ status_filter }}&period={{ period_filter }}" class="btn btn-ghost btn-sm"><i class="bi bi-chevron-right"></i></a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function applyFilters() {
+  const s = document.getElementById('searchInput').value;
+  const t = document.getElementById('typeFilter').value;
+  const st= document.getElementById('statusFilter').value;
+  const p = document.getElementById('periodFilter').value;
+  let url = '?page=1';
+  if (s)  url += `&search=${encodeURIComponent(s)}`;
+  if (t)  url += `&type=${t}`;
+  if (st) url += `&status=${encodeURIComponent(st)}`;
+  if (p)  url += `&period=${p}`;
+  location.href = url;
+}
+document.getElementById('searchInput').addEventListener('keydown', e => { if(e.key==='Enter') applyFilters(); });
+function quickOSINT(target) {
+  const url = `/intelligence/?target=${encodeURIComponent(target)}`;
+  window.open('/intelligence/', '_blank');
+}
+</script>
+{% endblock %}

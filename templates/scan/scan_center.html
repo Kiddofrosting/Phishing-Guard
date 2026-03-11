@@ -1,0 +1,392 @@
+{% extends "base.html" %}
+{% block title %}Scan Engine{% endblock %}
+{% block page_title %}Scan Engine{% endblock %}
+{% block content %}
+<div class="section-header fade-up">
+  <div class="section-eyebrow">Multi-Vector Detection</div>
+  <div class="section-title">Scan Engine</div>
+  <div class="section-sub">80+ detection signals · URL · Email · SMS · File — powered by OSINT enrichment</div>
+</div>
+
+<div class="scan-tabs fade-up s1">
+  {% for t,ic,lbl in [("url","link-45deg","URL / Link"),("email","envelope","Email"),("sms","phone","SMS / Text"),("file","file-earmark-zip","File")] %}
+  <button class="scan-tab {% if loop.first %}active{% endif %}" onclick="switchTab('{{ t }}',this)">
+    <i class="bi bi-{{ ic }}"></i>{{ lbl }}
+  </button>
+  {% endfor %}
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;">
+
+  <!-- Left: Input panels -->
+  <div>
+    <!-- URL -->
+    <div id="tab-url" class="card fade-up s2">
+      <div class="card-header">
+        <span class="card-title"><i class="bi bi-link-45deg" style="color:var(--cyan);margin-right:5px;"></i>URL Scanner</span>
+        <span class="badge b-cyan">OSINT Enhanced</span>
+      </div>
+      <div class="card-body">
+        <label class="label">Target URL or Domain</label>
+        <input type="text" id="urlInput" class="input" placeholder="https://suspicious-login.com/verify" style="margin-bottom:10px;">
+        <div style="background:var(--deep);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;margin-bottom:14px;font-size:11.5px;color:var(--text-3);">
+          <i class="bi bi-cpu" style="color:var(--cyan);"></i>
+          Checks: domain age · SSL · DNS · blacklists · entropy · brand lookalikes · redirects · TLD risk · homoglyphs · HTTP headers
+        </div>
+        <button onclick="doScan('url')" class="btn btn-primary" style="width:100%;justify-content:center;padding:12px;">
+          <i class="bi bi-radar"></i> Scan URL
+        </button>
+      </div>
+    </div>
+
+    <!-- Email -->
+    <div id="tab-email" class="card fade-up s2" style="display:none;">
+      <div class="card-header">
+        <span class="card-title"><i class="bi bi-envelope" style="color:var(--violet);margin-right:5px;"></i>Email Analyzer</span>
+        <span class="badge b-violet">SPF · DKIM · DMARC</span>
+      </div>
+      <div class="card-body">
+        <label class="label">Paste Raw Email (headers + body)</label>
+        <textarea id="emailInput" class="input" rows="10" style="margin-bottom:14px;font-family:var(--font-mono);font-size:11px;" placeholder="From: &quot;PayPal Security&quot; <security@paypa1.net>
+Subject: Urgent: Verify your account now
+Received: from mail.paypa1.net...
+
+Dear Customer,
+Your account has been suspended. Click here immediately:
+http://bit.ly/paypal-verify-now"></textarea>
+        <button onclick="doScan('email')" class="btn btn-primary" style="width:100%;justify-content:center;padding:12px;">
+          <i class="bi bi-envelope-open"></i> Analyze Email
+        </button>
+      </div>
+    </div>
+
+    <!-- SMS -->
+    <div id="tab-sms" class="card fade-up s2" style="display:none;">
+      <div class="card-header">
+        <span class="card-title"><i class="bi bi-phone" style="color:var(--acid);margin-right:5px;"></i>SMS Scanner</span>
+        <span class="badge b-sms">Smishing Detection</span>
+      </div>
+      <div class="card-body">
+        <label class="label">SMS / Text Message Content</label>
+        <textarea id="smsInput" class="input" rows="6" style="margin-bottom:10px;" placeholder="URGENT: Your M-PESA account has been locked. Verify now at http://bit.ly/safaricom-verify to avoid suspension."></textarea>
+        <div style="background:var(--deep);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;margin-bottom:14px;font-size:11.5px;color:var(--text-3);">
+          <i class="bi bi-cpu" style="color:var(--acid);"></i>
+          Checks: urgency language · URL risk · brand impersonation · shorteners · financial keywords · OTP phishing patterns
+        </div>
+        <button onclick="doScan('sms')" class="btn btn-primary" style="width:100%;justify-content:center;padding:12px;">
+          <i class="bi bi-chat-dots"></i> Analyze SMS
+        </button>
+      </div>
+    </div>
+
+    <!-- File -->
+    <div id="tab-file" class="card fade-up s2" style="display:none;">
+      <div class="card-header">
+        <span class="card-title"><i class="bi bi-file-earmark" style="color:var(--amber);margin-right:5px;"></i>File Scanner</span>
+        <span class="badge b-file">MalwareBazaar</span>
+      </div>
+      <div class="card-body">
+        <div class="drop-zone" id="dropZone"
+          onclick="document.getElementById('fileInput').click()"
+          ondragover="event.preventDefault();this.classList.add('dragover')"
+          ondragleave="this.classList.remove('dragover')"
+          ondrop="dropFile(event)">
+          <i class="bi bi-cloud-upload" style="font-size:40px;color:var(--text-3);display:block;margin-bottom:10px;"></i>
+          <div style="font-size:13px;font-weight:600;" id="dropText">Drop file here or click to browse</div>
+          <div style="font-size:11px;color:var(--text-3);margin-top:4px;">PDF · DOCX · XLSX · ZIP · EML — max 16MB</div>
+        </div>
+        <input type="file" id="fileInput" style="display:none;" accept=".pdf,.docx,.doc,.xlsx,.xls,.zip,.txt,.eml" onchange="fileSelected(this)">
+        <div style="height:12px;"></div>
+        <button onclick="doScan('file')" class="btn btn-primary" style="width:100%;justify-content:center;padding:12px;">
+          <i class="bi bi-shield-check"></i> Scan File
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right: Results panel -->
+  <div>
+    <div id="scanIdle" class="card" style="padding:60px 32px;text-align:center;color:var(--text-3);">
+      <div style="position:relative;width:80px;height:80px;margin:0 auto 16px;">
+        <svg width="80" height="80" viewBox="0 0 80 80">
+          <circle cx="40" cy="40" r="32" fill="none" stroke="rgba(0,200,255,.08)" stroke-width="6"/>
+          <circle cx="40" cy="40" r="20" fill="none" stroke="rgba(0,200,255,.05)" stroke-width="2"/>
+          <circle cx="40" cy="40" r="6" fill="rgba(0,200,255,.2)"/>
+        </svg>
+        <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:20px;">🛡️</div>
+      </div>
+      <div style="font-family:var(--font-disp);font-size:17px;font-weight:700;margin-bottom:5px;color:var(--text-2);">Ready to Scan</div>
+      <div style="font-size:12.5px;">Enter a target on the left and press Scan</div>
+    </div>
+
+    <div id="scanLoading" style="display:none;" class="card">
+      <div style="padding:60px;text-align:center;">
+        <div class="spinner" style="margin:0 auto 16px;width:48px;height:48px;border-width:3px;"></div>
+        <div style="font-family:var(--font-disp);font-size:16px;font-weight:700;color:var(--cyan);margin-bottom:6px;">Analyzing Threat…</div>
+        <div class="terminal" style="max-height:120px;margin-top:14px;text-align:left;" id="scanLog">
+          <div><span class="t-prompt">$</span> <span class="t-cmd">phishguard scan --deep --osint</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="scanResults" style="display:none;">
+      <!-- Score card -->
+      <div class="card" style="margin-bottom:12px;">
+        <div class="card-body">
+          <div style="display:flex;align-items:center;gap:18px;">
+            <div id="resultRing" style="flex-shrink:0;"></div>
+            <div style="flex:1;">
+              <div id="resultLabel" style="font-family:var(--font-disp);font-size:22px;font-weight:800;margin-bottom:6px;"></div>
+              <div id="resultBlacklist" style="margin-bottom:8px;"></div>
+              <div id="resultMeta" style="font-size:11.5px;color:var(--text-3);"></div>
+              <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+                <a id="resultLink" href="#" class="btn btn-ghost btn-sm"><i class="bi bi-eye"></i> Full Report</a>
+                <button id="osintBtn" onclick="runOSINTFromScan()" class="btn btn-acid btn-sm"><i class="bi bi-globe2"></i> OSINT Enrich</button>
+                <button onclick="addToBL()" id="blBtn" class="btn btn-danger btn-sm" style="display:none;"><i class="bi bi-ban"></i> Blacklist</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Flags -->
+      <div class="card" style="margin-bottom:12px;">
+        <div class="card-header"><span class="card-title">Detection Flags</span><span id="flagCount" class="badge b-amber"></span></div>
+        <div id="flagsBody" style="padding:4px 14px 10px;"></div>
+      </div>
+
+      <!-- Breakdown -->
+      <div class="card" style="margin-bottom:12px;">
+        <div class="card-header"><span class="card-title">Score Breakdown</span></div>
+        <div id="breakdownBody"></div>
+      </div>
+
+      <!-- Email auth (email scans only) -->
+      <div id="emailAuthCard" class="card" style="display:none;margin-bottom:12px;">
+        <div class="card-header"><span class="card-title">Email Authentication</span></div>
+        <div class="card-body" id="emailAuthBody"></div>
+      </div>
+
+      <!-- OSINT quick results -->
+      <div id="osintQuickCard" class="card" style="display:none;margin-bottom:12px;">
+        <div class="card-header"><span class="card-title"><i class="bi bi-globe2" style="color:var(--cyan);margin-right:5px;"></i>OSINT Enrichment</span>
+          <div class="live-pill"><div class="live-dot"></div>LIVE</div>
+        </div>
+        <div class="card-body" id="osintQuickBody" style="padding:12px;">
+          <div class="spinner" style="margin:0 auto;"></div>
+        </div>
+      </div>
+
+      <!-- Analyst comment -->
+      <div class="card">
+        <div class="card-header"><span class="card-title">Analyst Notes</span></div>
+        <div class="card-body">
+          <textarea id="commentText" class="input" rows="2" style="margin-bottom:8px;" placeholder="Add notes, context, or findings…"></textarea>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button onclick="submitComment()" class="btn btn-ghost btn-sm"><i class="bi bi-send"></i> Submit</button>
+            <span id="cmtOk" style="display:none;font-size:12px;color:var(--acid);"><i class="bi bi-check-circle"></i> Saved</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let curScanId = null, curTab = 'url', curInput = '';
+const logSteps = {
+  url:   ['Resolving domain','Checking SSL certificate','DNS recon','Entropy analysis','Blacklist lookup','Homoglyph detection','Scoring'],
+  email: ['Parsing headers','SPF check','DKIM validation','DMARC check','URL extraction','Body analysis','Scoring'],
+  sms:   ['Tokenizing content','URL extraction','Brand detection','Urgency scoring','Blacklist check','Scoring'],
+  file:  ['Hashing file','MalwareBazaar lookup','Macro detection','URL extraction','Metadata scan','Scoring'],
+};
+
+function switchTab(t, btn) {
+  curTab = t;
+  ['url','email','sms','file'].forEach(x => document.getElementById('tab-'+x).style.display = x===t?'block':'none');
+  document.querySelectorAll('.scan-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  resetResults();
+}
+
+function resetResults() {
+  document.getElementById('scanIdle').style.display = 'block';
+  document.getElementById('scanResults').style.display = 'none';
+  document.getElementById('scanLoading').style.display = 'none';
+}
+
+async function doScan(t) {
+  const fd = new FormData();
+  if (t==='url') {
+    const v = document.getElementById('urlInput').value.trim();
+    if (!v) return alert('Enter a URL or domain'); curInput=v; fd.append('url',v);
+  } else if (t==='email') {
+    const v = document.getElementById('emailInput').value.trim();
+    if (!v) return alert('Paste email content'); curInput=v; fd.append('email_content',v);
+  } else if (t==='sms') {
+    const v = document.getElementById('smsInput').value.trim();
+    if (!v) return alert('Enter SMS text'); curInput=v; fd.append('sms_text',v);
+  } else if (t==='file') {
+    const f = document.getElementById('fileInput').files[0];
+    if (!f) return alert('Select a file'); curInput=f.name; fd.append('file',f);
+  }
+  document.getElementById('scanIdle').style.display = 'none';
+  document.getElementById('scanResults').style.display = 'none';
+  document.getElementById('scanLoading').style.display = 'block';
+  const log = document.getElementById('scanLog');
+  log.innerHTML = `<div><span class="t-prompt">$</span> <span class="t-cmd">phishguard scan --type=${t} --deep</span></div>`;
+  let i = 0;
+  const interval = setInterval(() => {
+    const steps = logSteps[t] || logSteps.url;
+    if (i < steps.length) {
+      log.innerHTML += `<div><span class="t-prompt">[*]</span> <span class="t-info">${steps[i]}…</span></div>`;
+      log.scrollTop = log.scrollHeight; i++;
+    } else clearInterval(interval);
+  }, 500);
+  try {
+    const r = await fetch(`/scan/${t}`, {method:'POST', body:fd});
+    const d = await r.json();
+    clearInterval(interval);
+    log.innerHTML += `<div><span class="t-ok">[+]</span> <span class="t-ok">Scan complete — score: ${d.score||0}</span></div>`;
+    await new Promise(res => setTimeout(res, 400));
+    document.getElementById('scanLoading').style.display = 'none';
+    if (d.error) { alert(d.error); resetResults(); return; }
+    showResults(d, t);
+  } catch(e) {
+    clearInterval(interval);
+    document.getElementById('scanLoading').style.display = 'none';
+    alert('Scan error: '+e.message);
+    resetResults();
+  }
+}
+
+function showResults(d, t) {
+  curScanId = d.scan_id;
+  document.getElementById('scanResults').style.display = 'block';
+  const col = riskColor(d.score);
+  scoreRing('resultRing', d.score, 80);
+  document.getElementById('resultLabel').innerHTML = `<span style="color:${col}">${d.label}</span>`;
+  document.getElementById('resultLink').href = `/scan/result/${d.scan_id}`;
+  document.getElementById('resultBlacklist').innerHTML = d.blacklisted
+    ? `<span class="badge b-crit"><i class="bi bi-ban"></i> BLACKLISTED — ${d.blacklist_source}</span>`
+    : `<span style="font-size:11.5px;color:var(--acid);"><i class="bi bi-check-circle"></i> Not in blacklist</span>`;
+  document.getElementById('resultMeta').textContent = `Type: ${t.toUpperCase()} · Raw score: ${d.score}/100`;
+
+  // BL button only for admins/analysts
+  if (d.score > 60) document.getElementById('blBtn').style.display = 'inline-flex';
+
+  // Flags
+  const fb = document.getElementById('flagsBody');
+  document.getElementById('flagCount').textContent = (d.flags?.length||0) + ' flags';
+  fb.innerHTML = d.flags?.length
+    ? d.flags.map(f=>`<div class="flag-item"><div class="flag-bullet"></div><div class="flag-text">${f}</div></div>`).join('')
+    : `<div style="padding:10px 0;color:var(--acid);font-size:12px;"><i class="bi bi-check-circle"></i> No suspicious flags detected</div>`;
+
+  // Breakdown
+  const bb = document.getElementById('breakdownBody');
+  if (d.breakdown && Object.keys(d.breakdown).length) {
+    bb.innerHTML = Object.entries(d.breakdown).map(([k,v]) => {
+      const pts = v.points || 0;
+      const c = pts===0 ? 'var(--acid)' : pts<10 ? 'var(--amber)' : 'var(--danger)';
+      const pct = Math.min(pts*5, 100);
+      return `<div class="breakdown-row" style="padding:9px 16px;">
+        <div class="breakdown-label">${k.replace(/_/g,' ').replace(/\b\w/g,l=>l.toUpperCase())}</div>
+        <div class="breakdown-bar"><div class="breakdown-fill" style="width:${pct}%;background:${c};"></div></div>
+        <div class="breakdown-pts" style="color:${c};">+${pts}</div>
+      </div>`;
+    }).join('');
+  } else {
+    bb.innerHTML = `<div style="padding:14px;color:var(--text-3);font-size:12px;">No breakdown available</div>`;
+  }
+
+  // Email auth
+  if (t==='email' && (d.spf || d.dkim || d.dmarc)) {
+    document.getElementById('emailAuthCard').style.display='block';
+    document.getElementById('emailAuthBody').innerHTML = [
+      ['SPF', d.spf?.exists], ['DKIM', d.dkim?.exists], ['DMARC', d.dmarc?.exists]
+    ].map(([n,ok])=>`<div class="osint-row">
+      <div class="osint-key" style="color:${ok?'var(--acid)':'var(--plasma)'};">${ok?'✓':'✗'} ${n}</div>
+      <div class="osint-val" style="font-size:10.5px;">${ok?'Present':'Missing'}</div>
+    </div>`).join('');
+  }
+}
+
+async function runOSINTFromScan() {
+  if (!curInput) return;
+  document.getElementById('osintQuickCard').style.display = 'block';
+  const body = document.getElementById('osintQuickBody');
+  body.innerHTML = '<div class="spinner" style="margin:0 auto;"></div>';
+  const fd = new FormData();
+  fd.append('target', curInput);
+  if (curScanId) fd.append('scan_id', curScanId);
+  try {
+    const r = await fetch('/intelligence/osint', {method:'POST', body:fd});
+    const d = await r.json();
+    let html = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">';
+    if (d.geo?.country) {
+      html += `<div><div style="font-family:var(--font-mono);font-size:9px;color:var(--cyan);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Geolocation</div>`;
+      [['Country',d.geo.country],['City',d.geo.city],['ISP',d.geo.isp],['Proxy',d.geo.is_proxy?'⚠ YES':'No'],['Hosting',d.geo.is_hosting?'YES':'No']].forEach(([k,v])=>{if(v) html+=`<div class="osint-row"><div class="osint-key">${k}</div><div class="osint-val">${v}</div></div>`;});
+      html += '</div>';
+    }
+    if (d.rdap?.registered) {
+      html += `<div><div style="font-family:var(--font-mono);font-size:9px;color:var(--cyan);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Registration</div>`;
+      [['Registered',d.rdap.registered?.substring(0,10)],['Expires',d.rdap.expires?.substring(0,10)],['Status',d.rdap.status?.join(', ')]].forEach(([k,v])=>{if(v) html+=`<div class="osint-row"><div class="osint-key">${k}</div><div class="osint-val" style="font-size:10px;">${v}</div></div>`;});
+      html += '</div>';
+    }
+    html += '</div>';
+    if (d.lookalikes?.length) {
+      html += `<div style="margin-top:10px;padding:8px 10px;background:var(--plasma-dim);border:1px solid rgba(255,45,107,.2);border-radius:var(--radius);font-size:11px;color:var(--plasma);"><i class="bi bi-exclamation-triangle"></i> <strong>Lookalike detected:</strong> ${d.lookalikes[0].brand.toUpperCase()} (${d.lookalikes[0].technique}, ${d.lookalikes[0].confidence}% confidence)</div>`;
+    }
+    if (d.threatfox?.found) {
+      html += `<div style="margin-top:8px;padding:8px 10px;background:var(--plasma-dim);border:1px solid rgba(255,45,107,.2);border-radius:var(--radius);font-size:11px;color:var(--plasma);"><i class="bi bi-exclamation-octagon"></i> <strong>ThreatFox hit:</strong> ${d.threatfox.malware} (${d.threatfox.confidence}% confidence)</div>`;
+    }
+    if (d.headers?.security_score !== undefined) {
+      const sc = d.headers.security_score;
+      html += `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;font-size:11px;"><span style="color:var(--text-3);">Security Headers:</span> <span style="color:${sc>60?'var(--acid)':'var(--plasma)'};">${sc}%</span> (${d.headers.present_security?.length||0} present, ${d.headers.missing_security?.length||0} missing)</div>`;
+    }
+    body.innerHTML = html || '<div style="color:var(--text-3);font-size:12px;">No enrichment data available</div>';
+  } catch(e) {
+    body.innerHTML = `<div style="color:var(--plasma);font-size:12px;">OSINT error: ${e.message}</div>`;
+  }
+}
+
+async function addToBL() {
+  if (!curInput || !curScanId) return;
+  const fd = new FormData();
+  fd.append('indicator', curInput);
+  fd.append('type', curTab);
+  fd.append('severity', 'high');
+  fd.append('source', 'Analyst — Scan Result');
+  const r = await fetch('/threats/blacklist/add', {method:'POST', body:fd});
+  document.getElementById('blBtn').innerHTML = '<i class="bi bi-check-circle"></i> Blacklisted';
+  document.getElementById('blBtn').classList.replace('btn-danger','btn-ghost');
+}
+
+async function submitComment() {
+  if (!curScanId) return;
+  const text = document.getElementById('commentText').value.trim();
+  if (!text) return;
+  const fd = new FormData(); fd.append('comment', text);
+  await fetch(`/scan/comment/${curScanId}`, {method:'POST', body:fd});
+  document.getElementById('commentText').value = '';
+  const m = document.getElementById('cmtOk');
+  m.style.display='inline'; setTimeout(()=>m.style.display='none', 2500);
+}
+
+function dropFile(e) {
+  e.preventDefault();
+  document.getElementById('dropZone').classList.remove('dragover');
+  const f = e.dataTransfer.files[0];
+  if (f) {
+    const dt = new DataTransfer(); dt.items.add(f);
+    document.getElementById('fileInput').files = dt.files;
+    document.getElementById('dropText').textContent = f.name;
+  }
+}
+function fileSelected(i) {
+  if (i.files[0]) document.getElementById('dropText').textContent = i.files[0].name;
+}
+</script>
+{% endblock %}

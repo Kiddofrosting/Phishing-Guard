@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Register{% endblock %}
+{% block page_title %}Create Account{% endblock %}
+{% block content %}
+<div style="max-width:440px;margin:0 auto;">
+  <div class="section-header fade-up">
+    <div class="section-eyebrow">New Account</div>
+    <div class="section-title">Register</div>
+  </div>
+  <div class="card fade-up s1">
+    <div class="card-body">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}{% for cat,msg in messages %}
+        <div class="flash flash-{{ cat if cat!='error' else 'danger' }}"><i class="bi bi-info-circle"></i> {{ msg }}</div>
+        {% endfor %}{% endif %}
+      {% endwith %}
+      <form method="POST" action="{{ url_for('auth.register') }}">
+        <div style="margin-bottom:12px;">
+          <label class="label">Full Name</label>
+          <input type="text" name="name" class="input" required placeholder="Jane Smith">
+        </div>
+        <div style="margin-bottom:12px;">
+          <label class="label">Work Email</label>
+          <input type="email" name="email" class="input" required placeholder="jane@company.com">
+        </div>
+        <div style="margin-bottom:12px;">
+          <label class="label">Organization</label>
+          <input type="text" name="org" class="input" placeholder="Acme Corp">
+        </div>
+        <div style="margin-bottom:20px;">
+          <label class="label">Password</label>
+          <input type="password" name="password" class="input" required placeholder="Min. 8 characters">
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:12px;">
+          <i class="bi bi-person-plus"></i> Create Account
+        </button>
+      </form>
+      <div style="text-align:center;margin-top:14px;font-size:12px;color:var(--text-3);">
+        Already registered? <a href="{{ url_for('auth.login') }}" style="color:var(--cyan);">Sign in</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

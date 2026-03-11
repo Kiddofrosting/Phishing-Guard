@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}Analytics{% endblock %}
+{% block page_title %}Analytics{% endblock %}
+{% block content %}
+<div class="section-header fade-up">
+  <div class="section-eyebrow">Threat Metrics</div>
+  <div class="section-title">Analytics Dashboard</div>
+  <div class="section-sub">Deep threat intelligence insights across all scan vectors</div>
+</div>
+
+<!-- Top stats -->
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px;">
+  {% for val, lbl, ic, cls in [
+    (total_scans, 'Total Scans',       'bi-search',             'c-cyan'),
+    (threat_rate, 'Threat Rate %',     'bi-percent',            'c-plasma'),
+    (avg_score,   'Avg Threat Score',  'bi-bar-chart',          'c-amber'),
+    (top_country, 'Top Origin',        'bi-globe2',             'c-violet'),
+  ] %}
+  <div class="stat-card {{ cls }} fade-up s{{ loop.index }}">
+    <div class="stat-icon si-{{ cls[2:] }}"><i class="bi {{ ic }}"></i></div>
+    <div class="stat-value">{{ val }}</div>
+    <div class="stat-label">{{ lbl }}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Charts row 1 -->
+<div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-bottom:16px;">
+  <div class="card fade-up s1">
+    <div class="card-header">
+      <span class="card-title">30-Day Threat Trend</span>
+      <div style="display:flex;gap:12px;font-family:var(--font-mono);font-size:10px;">
+        <span style="color:var(--cyan);">● Total Scans</span>
+        <span style="color:var(--plasma);">● Threats</span>
+        <span style="color:var(--amber);">● Suspicious</span>
+      </div>
+    </div>
+    <div class="card-body" style="padding:14px;">
+      <canvas id="trendChart" height="80"></canvas>
+    </div>
+  </div>
+  <div class="card fade-up s2">
+    <div class="card-header"><span class="card-title">Scan Type Mix</span></div>
+    <div class="card-body" style="display:flex;align-items:center;justify-content:center;padding:14px;">
+      <canvas id="typeDonut" style="max-height:180px;"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- Charts row 2 -->
+<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:16px;">
+  <div class="card fade-up s3">
+    <div class="card-header"><span class="card-title">Risk Distribution</span></div>
+    <div class="card-body" style="padding:12px;">
+      <canvas id="riskBar" height="140"></canvas>
+    </div>
+  </div>
+  <div class="card fade-up s4">
+    <div class="card-header"><span class="card-title">Hourly Pattern (24h)</span></div>
+    <div class="card-body" style="padding:12px;">
+      <canvas id="hourlyChart" height="140"></canvas>
+    </div>
+  </div>
+  <div class="card fade-up s5">
+    <div class="card-header"><span class="card-title">Weekly Heatmap</span></div>
+    <div class="card-body" style="padding:12px;">
+      <canvas id="heatmapChart" height="140"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- Score histogram + top threats -->
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+  <div class="card fade-up s1">
+    <div class="card-header"><span class="card-title">Score Distribution Histogram</span></div>
+    <div class="card-body" style="padding:14px;">
+      <canvas id="histChart" height="90"></canvas>
+    </div>
+  </div>
+  <div class="card fade-up s2">
+    <div class="card-header"><span class="card-title">Top Threat Targets</span></div>
+    <div class="card-body">
+      {% for f in top_flags %}
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:9px;">
+        <div style="width:26px;height:26px;border-radius:6px;background:var(--plasma-dim);display:flex;align-items:center;justify-content:center;font-size:11px;">🎯</div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ f._id[:50] }}</div>
+          <div class="progress-bar" style="margin-top:3px;">
+            <div class="progress-fill" style="width:{{ ((f.count / (top_flags[0].count or 1))*100)|round }}%;background:var(--plasma);"></div>
+          </div>
+        </div>
+        <span style="font-family:var(--font-disp);font-weight:700;font-size:13px;color:var(--plasma);flex-shrink:0;">{{ f.count }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const daily  = {{ daily_data  | tojson }};
+const hourly = {{ hourly_data | tojson }};
+const hist   = {{ hist_data   | tojson }};
+const td     = {{ type_data   | tojson }};
+const rd     = {{ risk_data   | tojson }};
+
+// Trend
+new Chart(document.getElementById('trendChart'), {
+  type:'line',
+  data:{
+    labels: daily.map(d=>d.date),
+    datasets:[
+      {label:'Scans',    data:daily.map(d=>d.scans),    borderColor:'#00c8ff',backgroundColor:'rgba(0,200,255,.05)',tension:.4,fill:true,pointRadius:2,borderWidth:2},
+      {label:'Threats',  data:daily.map(d=>d.threats),  borderColor:'#ff2d6b',backgroundColor:'rgba(255,45,107,.04)',tension:.4,fill:true,pointRadius:2,borderWidth:2},
+      {label:'Suspicious',data:daily.map(d=>d.susp),   borderColor:'#ffb700',backgroundColor:'rgba(255,183,0,.04)',tension:.4,fill:true,pointRadius:2,borderWidth:2},
+    ]
+  },
+  options:{responsive:true,plugins:{legend:{display:false}},scales:{x:{ticks:{maxTicksLimit:8,font:{size:9}}},y:{beginAtZero:true,ticks:{font:{size:9}}}}}
+});
+
+// Type donut
+new Chart(document.getElementById('typeDonut'),{
+  type:'doughnut',
+  data:{
+    labels:Object.keys(td).map(k=>k.toUpperCase()),
+    datasets:[{data:Object.values(td),backgroundColor:['rgba(0,200,255,.7)','rgba(153,69,255,.7)','rgba(0,255,157,.7)','rgba(255,183,0,.7)'],borderColor:['#00c8ff','#9945ff','#00ff9d','#ffb700'],borderWidth:2}]
+  },
+  options:{responsive:true,cutout:'65%',plugins:{legend:{position:'bottom',labels:{font:{size:9},boxWidth:8,padding:6}}}}
+});
+
+// Risk bar
+new Chart(document.getElementById('riskBar'),{
+  type:'bar',
+  data:{
+    labels:['Safe','Suspicious','Dangerous','Phishing'],
+    datasets:[{data:[rd.safe,rd.susp,rd.dang,rd.crit],backgroundColor:['rgba(0,255,157,.6)','rgba(255,183,0,.6)','rgba(255,77,77,.6)','rgba(255,0,51,.7)'],borderRadius:4,borderSkipped:false}]
+  },
+  options:{responsive:true,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{font:{size:9}}},x:{ticks:{font:{size:9}}}}}
+});
+
+// Hourly
+new Chart(document.getElementById('hourlyChart'),{
+  type:'bar',
+  data:{
+    labels:Array.from({length:24},(_,i)=>`${i}h`),
+    datasets:[{data:hourly,backgroundColor:hourly.map(v=>v>5?'rgba(255,45,107,.65)':v>2?'rgba(255,183,0,.55)':'rgba(0,200,255,.45)'),borderRadius:3,borderSkipped:false}]
+  },
+  options:{responsive:true,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{font:{size:9}}},x:{ticks:{maxTicksLimit:8,font:{size:9}}}}}
+});
+
+// Heatmap (7 days x 24h as scatter)
+const hd = {{ heatmap_data | tojson }};
+new Chart(document.getElementById('heatmapChart'),{
+  type:'scatter',
+  data:{datasets:[{data:hd.map(d=>({x:d.hour,y:d.day,r:Math.max(3,Math.sqrt(d.count)*3)})),backgroundColor:hd.map(d=>d.count>5?'rgba(255,45,107,.7)':d.count>2?'rgba(255,183,0,.6)':'rgba(0,200,255,.4)')}]},
+  options:{responsive:true,plugins:{legend:{display:false}},scales:{
+    x:{min:0,max:23,ticks:{stepSize:4,font:{size:8}},title:{display:true,text:'Hour',font:{size:9}}},
+    y:{min:0,max:6,ticks:{font:{size:8},callback:v=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][v]||''},reverse:true}
+  }}
+});
+
+// Score histogram
+new Chart(document.getElementById('histChart'),{
+  type:'bar',
+  data:{
+    labels:hist.map(h=>h.range),
+    datasets:[{data:hist.map(h=>h.count),backgroundColor:hist.map(h=>h.range.startsWith('0')||h.range.startsWith('1')||h.range.startsWith('2')||h.range.startsWith('3')?'rgba(0,255,157,.6)':h.range.startsWith('4')||h.range.startsWith('5')||h.range.startsWith('6')?'rgba(255,183,0,.6)':'rgba(255,45,107,.7)'),borderRadius:3,borderSkipped:false}]
+  },
+  options:{responsive:true,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{font:{size:9}}},x:{ticks:{font:{size:9}}}}}
+});
+</script>
+{% endblock %}

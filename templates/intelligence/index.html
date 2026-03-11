@@ -1,0 +1,416 @@
+{% extends "base.html" %}
+{% block title %}OSINT Intelligence{% endblock %}
+{% block page_title %}Threat Intelligence Hub{% endblock %}
+
+{% block content %}
+<div class="section-header fade-up">
+  <div class="section-eyebrow">Deep OSINT Enrichment</div>
+  <div class="section-title">Intelligence Hub</div>
+  <div class="section-sub">Domain recon · IP geolocation · Certificate transparency · Subdomain enumeration · Campaign tracking</div>
+</div>
+
+<!-- ─── OSINT Lookup Panel ─── -->
+<div style="display:grid;grid-template-columns:380px 1fr;gap:16px;margin-bottom:16px;">
+
+  <div style="display:flex;flex-direction:column;gap:14px;">
+
+    <!-- Target input -->
+    <div class="card fade-up s1">
+      <div class="card-header"><span class="card-title"><i class="bi bi-search" style="color:var(--cyan);margin-right:5px;"></i>OSINT Lookup</span></div>
+      <div class="card-body">
+        <label class="label">Target URL / Domain / IP</label>
+        <input type="text" id="osintTarget" class="input" placeholder="https://suspicious.com or 192.168.1.1" style="margin-bottom:10px;">
+        <button onclick="runOSINT()" class="btn btn-primary" style="width:100%;" id="osintBtn">
+          <i class="bi bi-globe2"></i> Run Deep Scan
+        </button>
+        <div id="osintProgress" style="display:none;margin-top:12px;">
+          <div class="terminal" id="osintLog">
+            <div><span class="t-prompt">$</span> <span class="t-cmd">phishguard osint --deep</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- IOC Extractor -->
+    <div class="card fade-up s2">
+      <div class="card-header"><span class="card-title"><i class="bi bi-code-square" style="color:var(--acid);margin-right:5px;"></i>IOC Extractor</span></div>
+      <div class="card-body">
+        <label class="label">Paste raw text, emails, logs…</label>
+        <textarea id="iocText" class="input" rows="5" style="margin-bottom:10px;" placeholder="Paste any text to extract IOCs automatically&#10;&#10;URLs, IPs, emails, hashes, Bitcoin addresses, CVEs…"></textarea>
+        <button onclick="extractIOCs()" class="btn btn-acid" style="width:100%;">
+          <i class="bi bi-scissors"></i> Extract IOCs
+        </button>
+        <div id="iocResults" style="display:none;margin-top:12px;"></div>
+      </div>
+    </div>
+
+    <!-- Hash Lookup -->
+    <div class="card fade-up s3">
+      <div class="card-header"><span class="card-title"><i class="bi bi-fingerprint" style="color:var(--amber);margin-right:5px;"></i>Hash Lookup</span></div>
+      <div class="card-body">
+        <label class="label">MD5 / SHA1 / SHA256</label>
+        <input type="text" id="hashInput" class="input" placeholder="e.g. d41d8cd98f00b204e9800998ecf8427e" style="margin-bottom:10px;">
+        <button onclick="lookupHash()" class="btn btn-ghost" style="width:100%;">
+          <i class="bi bi-search"></i> Check MalwareBazaar
+        </button>
+        <div id="hashResult" style="display:none;margin-top:12px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OSINT Results panel -->
+  <div class="card fade-up s2" id="osintResultPanel">
+    <div class="card-header">
+      <span class="card-title" id="osintResultTitle">Results will appear here</span>
+      <div id="osintResultBadges" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+    </div>
+    <div id="osintResultBody" style="padding:32px;text-align:center;color:var(--text-3);">
+      <i class="bi bi-globe2" style="font-size:48px;display:block;margin-bottom:12px;opacity:.3;"></i>
+      <div style="font-family:var(--font-mono);font-size:11px;">Enter a target on the left and run a deep scan</div>
+      <div style="font-size:12px;margin-top:8px;color:var(--text-3);">
+        Pulls data from: ip-api.com · crt.sh · RDAP · abuse.ch ThreatFox · DNS resolvers
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── World Threat Map (full width) ─── -->
+<div class="card fade-up s3" style="margin-bottom:16px;">
+  <div class="card-header">
+    <span class="card-title"><i class="bi bi-map" style="color:var(--cyan);margin-right:5px;"></i>Global Threat Origin Map</span>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <select id="mapDays2" onchange="reloadIntelMap()" class="input" style="width:auto;padding:4px 8px;font-size:10px;">
+        <option value="7">7 days</option>
+        <option value="30" selected>30 days</option>
+        <option value="90">90 days</option>
+      </select>
+      <span id="intelMapStats" style="font-family:var(--font-mono);font-size:10px;color:var(--text-3);"></span>
+    </div>
+  </div>
+  <div style="position:relative;padding:12px 16px;">
+    <svg id="intelWorldMap" style="width:100%;height:420px;"></svg>
+    <div class="map-tooltip" id="intelMapTooltip"></div>
+  </div>
+  <!-- Country list -->
+  <div style="padding:0 16px 14px;">
+    <div id="countryRankList" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+  </div>
+</div>
+
+<!-- ─── Active Campaigns ─── -->
+<div class="card fade-up s4" style="margin-bottom:16px;">
+  <div class="card-header">
+    <span class="card-title"><i class="bi bi-collection" style="color:var(--plasma);margin-right:5px;"></i>Active Phishing Campaigns</span>
+    <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3);">Detected via threat fingerprinting</span>
+  </div>
+  {% if campaigns %}
+  <div style="overflow-x:auto;">
+    <table class="tbl">
+      <thead><tr><th>Campaign ID</th><th>Targeted Brand</th><th>Scan Count</th><th>Avg Score</th><th>Types</th><th>First Seen</th><th>Last Seen</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for c in campaigns %}
+        <tr>
+          <td class="mono" style="color:var(--cyan);font-size:11px;">{{ c.fingerprint[:8].upper() }}</td>
+          <td style="font-weight:600;">{{ c.targeted_brand }}</td>
+          <td style="font-family:var(--font-disp);font-size:16px;font-weight:700;color:var(--plasma);">{{ c.scan_count }}</td>
+          <td>
+            <span style="color:{{ '#ff0033' if c.avg_score>85 else '#ff4d4d' if c.avg_score>60 else '#ffb700' }};font-family:var(--font-disp);font-weight:700;">{{ c.avg_score }}</span>
+          </td>
+          <td>{% for t in c.scan_types %}<span class="badge b-{{ t }}" style="margin-right:3px;"><i class="bi bi-{{ {'url':'link-45deg','email':'envelope','sms':'phone','file':'file-earmark'}.get(t,'question') }}"></i>{{ t }}</span>{% endfor %}</td>
+          <td class="mono" style="font-size:10px;color:var(--text-3);">{{ c.first_seen.strftime('%b %d %H:%M') if c.first_seen else '—' }}</td>
+          <td class="mono" style="font-size:10px;color:var(--text-3);">{{ c.last_seen.strftime('%b %d %H:%M') if c.last_seen else '—' }}</td>
+          <td><span class="badge b-danger" style="animation:pdot 2s infinite;">● ACTIVE</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div style="padding:32px;text-align:center;color:var(--text-3);font-size:12px;">
+    <i class="bi bi-shield-check" style="font-size:36px;display:block;margin-bottom:10px;color:var(--acid);opacity:.5;"></i>
+    No coordinated campaigns detected in current scan data
+  </div>
+  {% endif %}
+</div>
+
+<!-- ─── Top Targeted Brands ─── -->
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+  <div class="card fade-up s5">
+    <div class="card-header"><span class="card-title">Most Targeted Brands</span></div>
+    <div class="card-body">
+      {% for f in top_flags %}
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+        <div style="width:28px;height:28px;border-radius:7px;background:var(--plasma-dim);display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0;">🎯</div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ f._id[:50] }}</div>
+          <div style="height:3px;background:var(--deep);border-radius:2px;margin-top:4px;overflow:hidden;">
+            <div style="height:100%;background:var(--plasma);width:{{ ((f.count / (top_flags[0].count or 1))*100)|round }}%;border-radius:2px;"></div>
+          </div>
+        </div>
+        <span style="font-family:var(--font-disp);font-weight:700;font-size:14px;color:var(--plasma);flex-shrink:0;">{{ f.count }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="card fade-up s6">
+    <div class="card-header"><span class="card-title">Geo Data by Country</span></div>
+    <div id="geoDataTable" style="overflow-x:auto;">
+      <div style="padding:20px;color:var(--text-3);font-size:12px;">Loading…</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// ── OSINT Lookup ──────────────────────────────────────────
+async function runOSINT() {
+  const target = document.getElementById('osintTarget').value.trim();
+  if (!target) return alert('Enter a target URL, domain, or IP.');
+  const btn = document.getElementById('osintBtn');
+  const prog = document.getElementById('osintProgress');
+  const log  = document.getElementById('osintLog');
+  btn.disabled = true; btn.innerHTML = '<div class="spinner" style="width:14px;height:14px;border-width:2px;margin:0 auto;"></div> Scanning…';
+  prog.style.display = 'block';
+
+  const steps = [
+    ['DNS resolution', 300],['IP geolocation', 600],['RDAP lookup', 900],
+    ['Certificate transparency', 1400],['Subdomain enumeration', 1900],
+    ['ThreatFox check', 2300],['HTTP header analysis', 2700],['Lookalike domain detection', 3200],
+  ];
+  steps.forEach(([s,delay]) => {
+    setTimeout(() => log.innerHTML += `\n<div><span class="t-prompt">[*]</span> <span class="t-info">${s}…</span></div>`, delay);
+  });
+
+  const fd = new FormData();
+  fd.append('target', target);
+  try {
+    const r = await fetch('/intelligence/osint', {method:'POST', body:fd});
+    const d = await r.json();
+    log.innerHTML += `\n<div><span class="t-ok">[+]</span> <span class="t-ok">Enrichment complete</span></div>`;
+    renderOSINT(d, target);
+  } catch(e) {
+    log.innerHTML += `\n<div><span class="t-err">[-]</span> <span class="t-err">Error: ${e.message}</span></div>`;
+  } finally {
+    btn.disabled = false; btn.innerHTML = '<i class="bi bi-globe2"></i> Run Deep Scan';
+  }
+}
+
+function renderOSINT(d, target) {
+  document.getElementById('osintResultTitle').textContent = d.domain || target;
+  const badges = document.getElementById('osintResultBadges');
+  badges.innerHTML = '';
+  if (d.threatfox?.found) badges.innerHTML += `<span class="badge b-crit"><i class="bi bi-exclamation-triangle"></i>ThreatFox Hit</span>`;
+  if (d.geo?.is_proxy)    badges.innerHTML += `<span class="badge b-danger"><i class="bi bi-mask"></i>Proxy</span>`;
+  if (d.geo?.is_hosting)  badges.innerHTML += `<span class="badge b-warn">Hosting Provider</span>`;
+  if (d.lookalikes?.length) badges.innerHTML += `<span class="badge b-crit"><i class="bi bi-copy"></i>${d.lookalikes.length} Lookalike</span>`;
+  if (d.tld_risk?.score > 0) badges.innerHTML += `<span class="badge b-warn">Risky TLD +${d.tld_risk.score}</span>`;
+
+  let html = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px;">';
+
+  // Geo
+  if (d.geo && d.geo.country) {
+    html += `<div class="card-elevated" style="padding:12px;">
+      <div style="font-family:var(--font-mono);font-size:9px;color:var(--cyan);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px;">IP Geolocation</div>`;
+    const geo = [['IP',d.geo.ip],['Country',d.geo.country],['City',d.geo.city],['ISP',d.geo.isp],['ASN',d.geo.asn],['Proxy',d.geo.is_proxy?'⚠️ YES':'✓ No'],['Hosting',d.geo.is_hosting?'YES':'No']];
+    geo.forEach(([k,v]) => { if(v) html += `<div class="osint-row"><div class="osint-key">${k}</div><div class="osint-val">${v}</div></div>`; });
+    html += '</div>';
+  }
+
+  // RDAP
+  if (d.rdap && d.rdap.registered) {
+    html += `<div class="card-elevated" style="padding:12px;">
+      <div style="font-family:var(--font-mono);font-size:9px;color:var(--cyan);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px;">Registration (RDAP)</div>`;
+    const reg = [['Registered',d.rdap.registered?.substring(0,10)],['Updated',d.rdap.updated?.substring(0,10)],['Expires',d.rdap.expires?.substring(0,10)],['Status',d.rdap.status?.join(', ')],['Nameservers',d.rdap.nameservers?.join(', ')]];
+    reg.forEach(([k,v]) => { if(v) html += `<div class="osint-row"><div class="osint-key">${k}</div><div class="osint-val" style="font-size:10px;">${v}</div></div>`; });
+    html += '</div>';
+  }
+
+  // DNS
+  if (d.dns) {
+    html += `<div class="card-elevated" style="padding:12px;">
+      <div style="font-family:var(--font-mono);font-size:9px;color:var(--cyan);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px;">DNS Records</div>`;
+    if (d.dns.a_records?.length) html += `<div class="osint-row"><div class="osint-key">A</div><div class="osint-val">${d.dns.a_records.join(', ')}</div></div>`;
+    if (d.dns.mx_records?.length) html += `<div class="osint-row"><div class="osint-key">MX</div><div class="osint-val">${d.dns.mx_records.slice(0,2).join(', ')}</div></div>`;
+    if (d.dns.ns_records?.length) html += `<div class="osint-row"><div class="osint-key">NS</div><div class="osint-val">${d.dns.ns_records.slice(0,2).join(', ')}</div></div>`;
+    if (d.dns.txt_records?.length) html += `<div class="osint-row"><div class="osint-key">TXT</div><div class="osint-val" style="font-size:9px;">${d.dns.txt_records[0]?.substring(0,60)}…</div></div>`;
+    html += '</div>';
+  }
+
+  // HTTP Headers
+  if (d.headers && d.headers.status_code) {
+    html += `<div class="card-elevated" style="padding:12px;">
+      <div style="font-family:var(--font-mono);font-size:9px;color:var(--cyan);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px;">HTTP Security Headers — Score: <span style="color:${d.headers.security_score>60?'var(--acid)':'var(--plasma)'};">${d.headers.security_score}%</span></div>`;
+    d.headers.present_security?.forEach(h => html += `<div class="osint-row"><div class="osint-key" style="color:var(--acid);">✓ ${h.header}</div><div class="osint-val" style="font-size:9px;max-width:160px;overflow:hidden;text-overflow:ellipsis;">${h.value}</div></div>`);
+    d.headers.missing_security?.forEach(h => html += `<div class="osint-row"><div class="osint-key" style="color:var(--plasma);">✗ ${h}</div><div class="osint-val" style="color:var(--plasma);font-size:9px;">MISSING</div></div>`);
+    html += '</div>';
+  }
+
+  html += '</div>';
+
+  // SSL Certs
+  if (d.certs?.length) {
+    html += `<div style="padding:0 14px 14px;">
+      <div style="font-family:var(--font-mono);font-size:9px;color:var(--cyan);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px;padding-left:6px;">Certificate Transparency (${d.certs.length} certs)</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">`;
+    d.certs.slice(0,12).forEach(c => {
+      html += `<span class="badge b-cyan" style="font-size:9px;">${c.name}</span>`;
+    });
+    html += '</div></div>';
+  }
+
+  // Subdomains
+  if (d.subdomains?.length) {
+    html += `<div style="padding:0 14px 14px;">
+      <div style="font-family:var(--font-mono);font-size:9px;color:var(--cyan);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px;padding-left:6px;">Passive Subdomains (${d.subdomains.length} found)</div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px;">`;
+    d.subdomains.forEach(s => html += `<span class="badge b-violet" style="font-size:9px;"><i class="bi bi-diagram-2"></i>${s}</span>`);
+    html += '</div></div>';
+  }
+
+  // Lookalikes
+  if (d.lookalikes?.length) {
+    html += `<div style="padding:0 14px 14px;border-top:1px solid var(--border);">
+      <div style="font-family:var(--font-mono);font-size:9px;color:var(--plasma);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px;padding-left:6px;padding-top:12px;">⚠ Lookalike Brand Detection</div>`;
+    d.lookalikes.forEach(l => {
+      html += `<div class="osint-row" style="padding:6px 6px;">
+        <div><span class="badge b-crit">${l.brand}</span> <span style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);">${l.technique}</span></div>
+        <div style="font-family:var(--font-disp);font-size:13px;font-weight:700;color:var(--plasma);">${l.confidence}%</div>
+      </div>`;
+    });
+    html += '</div>';
+  }
+
+  // ThreatFox
+  if (d.threatfox?.found) {
+    html += `<div style="padding:0 14px 14px;border-top:1px solid var(--border);">
+      <div style="padding:12px;background:var(--plasma-dim);border:1px solid rgba(255,45,107,.2);border-radius:var(--radius);margin-top:12px;">
+        <div style="color:var(--plasma);font-weight:700;margin-bottom:4px;"><i class="bi bi-exclamation-octagon"></i> ThreatFox Intelligence Hit</div>
+        <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-2);">Malware: ${d.threatfox.malware || 'Unknown'} &nbsp;|&nbsp; Confidence: ${d.threatfox.confidence}%</div>
+        ${d.threatfox.tags?.length ? `<div style="margin-top:6px;">${d.threatfox.tags.map(t=>`<span class="badge b-crit" style="margin-right:3px;">${t}</span>`).join('')}</div>` : ''}
+      </div>
+    </div>`;
+  }
+
+  document.getElementById('osintResultBody').innerHTML = html;
+}
+
+// ── IOC Extractor ─────────────────────────────────────────
+async function extractIOCs() {
+  const text = document.getElementById('iocText').value.trim();
+  if (!text) return;
+  const fd = new FormData(); fd.append('text', text);
+  const r = await fetch('/intelligence/ioc-extract', {method:'POST',body:fd});
+  const d = await r.json();
+  const types = [
+    ['URLs','urls','b-url'],['IPs','ips','b-cyan'],['Emails','emails','b-email'],
+    ['MD5','hashes_md5','b-amber'],['SHA256','hashes_sha256','b-violet'],
+    ['Bitcoin','bitcoin_addresses','b-warn'],['CVEs','cves','b-danger'],
+  ];
+  let html = '';
+  types.forEach(([label,key,cls]) => {
+    if (d[key]?.length) {
+      html += `<div style="margin-bottom:10px;"><div style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">${label} (${d[key].length})</div>`;
+      d[key].slice(0,5).forEach(v => html += `<div class="badge ${cls}" style="display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;margin-bottom:3px;font-size:9px;">${v}</div>`);
+      html += '</div>';
+    }
+  });
+  const el = document.getElementById('iocResults');
+  el.style.display = 'block';
+  el.innerHTML = html || '<div style="color:var(--text-3);font-size:12px;">No IOCs found in provided text.</div>';
+}
+
+// ── Hash Lookup ──────────────────────────────────────────
+async function lookupHash() {
+  const hash = document.getElementById('hashInput').value.trim();
+  if (!hash) return;
+  const fd = new FormData(); fd.append('hash', hash);
+  const r = await fetch('/intelligence/hash-lookup', {method:'POST',body:fd});
+  const d = await r.json();
+  const el = document.getElementById('hashResult');
+  el.style.display = 'block';
+  if (d.found) {
+    el.innerHTML = `<div style="padding:10px;background:var(--plasma-dim);border:1px solid rgba(255,45,107,.2);border-radius:var(--radius);">
+      <div style="color:var(--plasma);font-weight:700;font-size:12px;margin-bottom:6px;"><i class="bi bi-exclamation-triangle"></i> MALWARE DETECTED</div>
+      <div class="osint-row"><div class="osint-key">Family</div><div class="osint-val">${d.malware_family||'Unknown'}</div></div>
+      <div class="osint-row"><div class="osint-key">File</div><div class="osint-val">${d.file_name||'—'}</div></div>
+      <div class="osint-row"><div class="osint-key">Type</div><div class="osint-val">${d.file_type||'—'}</div></div>
+      <div class="osint-row"><div class="osint-key">First seen</div><div class="osint-val">${d.first_seen?.substring(0,10)||'—'}</div></div>
+      ${d.tags?.length?`<div style="margin-top:6px;">${d.tags.map(t=>`<span class="badge b-danger" style="margin-right:2px;font-size:8px;">${t}</span>`).join('')}</div>`:''}
+    </div>`;
+  } else {
+    el.innerHTML = `<div style="padding:8px;background:var(--acid-dim);border:1px solid rgba(0,255,157,.15);border-radius:var(--radius);font-size:12px;color:var(--acid);"><i class="bi bi-check-circle"></i> Not found in MalwareBazaar</div>`;
+  }
+}
+
+// ── Intel World Map (full, same renderer as dashboard) ───
+async function loadIntelMap() {
+  const days = document.getElementById('mapDays2').value;
+  try {
+    const world = await d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json');
+    const geo   = topojson.feature(world, world.objects.countries);
+    const gd    = await fetch(`/live/geo-map?days=${days}`);
+    const geoData = await gd.json();
+
+    const svg = d3.select('#intelWorldMap');
+    svg.selectAll('*').remove();
+    const W = document.getElementById('intelWorldMap').getBoundingClientRect().width || 900, H = 420;
+    svg.attr('viewBox',`0 0 ${W} ${H}`);
+    const proj = d3.geoNaturalEarth1().scale(W/6.2).translate([W/2, H/2]);
+    const path = d3.geoPath().projection(proj);
+    const tooltip = document.getElementById('intelMapTooltip');
+
+    svg.append('g').selectAll('path').data(geo.features).join('path')
+      .attr('d', path).attr('fill','rgba(0,200,255,.04)').attr('stroke','rgba(0,200,255,.08)').attr('stroke-width',.4);
+
+    const countryCoords = {US:[37.09,-95.71],GB:[55.38,-3.44],DE:[51.17,10.45],FR:[46.23,2.21],CN:[35.86,104.19],RU:[61.52,105.32],JP:[36.2,138.25],IN:[20.59,78.96],BR:[14.24,-51.93],AU:[-25.27,133.78],CA:[56.13,-106.35],KR:[35.91,127.77],NG:[9.08,8.67],ZA:[-30.56,22.94],KE:[-0.02,37.91],EG:[26.82,30.80],GH:[7.95,-1.02],ET:[9.14,40.49],TZ:[-6.37,34.89],UG:[1.37,32.29],PH:[12.88,121.77],ID:[-0.79,113.92],PK:[30.38,69.35],BD:[23.68,90.36],VN:[14.06,108.28],UA:[48.38,31.17],PL:[51.92,19.15],NL:[52.13,5.29],SE:[60.13,18.64],ES:[40.46,-3.75],IT:[41.87,12.57],MX:[23.63,-102.55],AR:[-38.42,-63.62],CO:[4.57,-74.30],SA:[23.89,45.08],AE:[23.42,53.85],TR:[38.96,35.24],TH:[15.87,100.99],MY:[4.21,101.98],SG:[1.35,103.82],HK:[22.40,114.10],NZ:[-40.90,174.89],AT:[47.52,14.55],BE:[50.50,4.47],CH:[46.82,8.23],PT:[39.40,-8.22],RO:[45.94,24.97],MA:[31.79,-7.09],DZ:[28.03,1.66]};
+
+    const maxC = Math.max(...geoData.map(d=>d.count), 1);
+    geoData.forEach(d => {
+      const coords = countryCoords[d.country_code];
+      if (!coords) return;
+      const [x,y] = proj([coords[1],coords[0]]);
+      const r = Math.max(5, Math.sqrt(d.count)*3.5);
+      const col = d.avg_score > 60 ? '#ff0033' : d.avg_score > 30 ? '#ffb700' : '#00c8ff';
+      svg.append('circle').attr('cx',x).attr('cy',y).attr('r',r)
+        .attr('fill',col).attr('fill-opacity',.45).attr('stroke',col).attr('stroke-width',1)
+        .style('cursor','pointer').style('filter',`drop-shadow(0 0 ${r}px ${col})`)
+        .on('mousemove', ev => {
+          tooltip.style.display='block';
+          tooltip.style.left=(ev.offsetX+12)+'px';
+          tooltip.style.top=(ev.offsetY-10)+'px';
+          tooltip.innerHTML=`<b>${d.country}</b><br><span style="font-family:var(--font-mono);font-size:10px;">Scans: ${d.count} | Threats: ${d.threat_count} | Avg: ${d.avg_score}</span>`;
+        })
+        .on('mouseleave',()=>tooltip.style.display='none');
+    });
+
+    document.getElementById('intelMapStats').textContent = `${geoData.length} countries`;
+
+    // Country rank list
+    const rank = [...geoData].sort((a,b)=>b.count-a.count).slice(0,8);
+    document.getElementById('countryRankList').innerHTML = rank.map((d,i) =>
+      `<div style="display:flex;align-items:center;gap:6px;padding:4px 8px;background:var(--surface);border-radius:6px;border:1px solid var(--border);">
+        <span style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);">#${i+1}</span>
+        <span style="font-size:12px;font-weight:500;">${d.country}</span>
+        <span style="font-family:var(--font-disp);font-size:13px;font-weight:700;color:${d.avg_score>60?'var(--plasma)':'var(--cyan)'};">${d.count}</span>
+      </div>`
+    ).join('');
+
+    // Geo table
+    document.getElementById('geoDataTable').innerHTML = `<table class="tbl"><thead><tr><th>Country</th><th>Scans</th><th>Threats</th><th>Avg Score</th></tr></thead><tbody>
+      ${rank.map(d=>`<tr>
+        <td style="font-weight:500;">${d.country}</td>
+        <td style="font-family:var(--font-disp);font-weight:700;color:var(--cyan);">${d.count}</td>
+        <td style="font-family:var(--font-disp);font-weight:700;color:var(--plasma);">${d.threat_count}</td>
+        <td style="font-family:var(--font-disp);font-weight:700;color:${d.avg_score>60?'var(--plasma)':'var(--acid)'};">${d.avg_score}</td>
+      </tr>`).join('')}
+    </tbody></table>`;
+  } catch(e) {
+    document.getElementById('intelWorldMap').innerHTML = '';
+  }
+}
+function reloadIntelMap(){loadIntelMap();}
+loadIntelMap();
+</script>
+{% endblock %}
